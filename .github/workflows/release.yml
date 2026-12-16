@@ -80,8 +80,6 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy, rustfmt
-        with:
           targets: ${{ matrix.target }}
 
       - name: Setup Rust cache
