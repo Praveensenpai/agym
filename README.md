@@ -15,6 +15,21 @@
 
 ![Interactive TUI Dashboard](assets/agym_dashboard.png)
 
+### 💬 Interactive Session Explorer
+*Browse Antigravity conversation history across all saved profiles (`[s]` or `[Tab]`), filter in real time (`[/]`), and jump straight back into any session.*
+
+![Session Explorer](assets/agym_sessions.png)
+
+### 🔍 Session Detail Preview (`[Space]` / `[v]`)
+*Toggle the split-screen preview pane to inspect the full conversation ID, owning account, metadata, and prompt body before resuming.*
+
+![Session Detail Preview](assets/agym_session_preview.png)
+
+### 🔀 Cross-Account Switch & Copy Modal
+*Resuming another account's conversation prompts with remaining quota and lets you switch profiles or copy & continue in your active profile.*
+
+![Cross-Account Resume Confirmation Modal](assets/agym_session_confirm.png)
+
 </div>
 
 ---
@@ -28,7 +43,8 @@
 * ⚡ **Non-Blocking Background Refresh**: Press `[r]` inside TUI to fetch fresh live quota metrics asynchronously with 15s debouncing.
 * ➕ **Seamless New Session Flow**: Press `[n]` inside TUI to back up your active session and log into a new account.
 * 🗑️ **In-Menu Account Deletion**: Safely delete unused account profiles directly from the interactive TUI menu (`[d]`).
-* 🛠️ **CLI Subcommands**: Streamlined CLI support for direct account switching (`agym <email>`) and saving sessions (`agym save`).
+* 🛠️ **CLI Subcommands**: Streamlined CLI support for direct account switching (`agym <email>`), saving sessions (`agym save`), and self-updating (`agym update`).
+* 🔔 **Automatic Update Check**: Checks GitHub Releases once every 24 hours in the background with a TUI `Yes` / `No` / `Ignore (Forever)` prompt.
 * 🐚 **Shell Autocompletions**: Native autocompletion support for `bash`, `zsh`, and `fish`.
 * 📦 **Single Standalone Binary**: Zero runtime dependencies.
 * 🍎 **Native macOS Support**: Uses the macOS Keychain and ships Apple Silicon and Intel builds.
@@ -114,6 +130,13 @@ Save your currently active Antigravity login session:
 
 ```bash
 agym save
+```
+
+### 4. Update `agym`
+Check GitHub Releases and upgrade to the latest release in place:
+
+```bash
+agym update
 ```
 
 ---
