@@ -9,13 +9,7 @@ use ratatui::{
 use std::process::Command;
 
 fn get_bin_path() -> String {
-    let mut path = std::env::current_exe().expect("failed to get current test exe path");
-    path.pop();
-    if path.ends_with("deps") {
-        path.pop();
-    }
-    path.push("agym");
-    path.to_string_lossy().to_string()
+    env!("CARGO_BIN_EXE_agym").to_string()
 }
 
 #[test]
