@@ -2,6 +2,7 @@ mod account;
 mod quota;
 mod session;
 mod ui;
+mod update;
 
 use account::*;
 use anyhow::Result;
@@ -36,6 +37,12 @@ struct Cli {
 enum Commands {
     /// Save active token from keyring as a saved account profile
     Save,
+    /// Check GitHub Releases and update agym to the latest version
+    Update {
+        /// Skip confirmation prompt and install immediately when a new version is available
+        #[arg(short = 'y', long)]
+        yes: bool,
+    },
     /// Generate shell autocompletion scripts (bash, zsh, fish, powershell, elvish)
     Completions {
         /// Target shell for autocompletions
@@ -63,6 +70,7 @@ fn main() -> Result<()> {
                 println!("{}", "✘ No active token found in keyring to save.".red());
             }
         }
+        Some(Commands::Update { yes }) => update::run_update_cli(yes)?,
         Some(Commands::Completions { shell }) => {
             let mut cmd = Cli::command();
             generate(shell, &mut cmd, "agym", &mut io::stdout());

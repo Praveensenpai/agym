@@ -4,13 +4,14 @@
 //! and the colored `Switch` / `Copy & continue` / `Cancel` button bar.
 
 use super::ConfirmState;
-use crate::account::{email_prefix, list_account_infos_cached};
+use crate::account::cached_quota_for_account;
 use crate::session::SessionInfo;
 use crate::ui::widgets::{
-    format_resume_buttons, format_resume_prompt, style_warning, TITLE_SESSION_CONFIRM,
+    centered_rect, format_resume_buttons, format_resume_prompt, style_warning,
+    TITLE_SESSION_CONFIRM,
 };
 use ratatui::{
-    layout::{Alignment, Constraint, Direction, Layout, Rect},
+    layout::{Alignment, Constraint, Direction, Layout},
     widgets::{Block, Borders, Clear, Paragraph, Wrap},
     Frame,
 };
@@ -22,10 +23,7 @@ pub fn render_confirm_overlay(
     active_account: &str,
     state: &ConfirmState,
 ) {
-    let quota = list_account_infos_cached()
-        .into_iter()
-        .find(|a| email_prefix(&a.email) == session.account)
-        .and_then(|a| a.quota);
+    let quota = cached_quota_for_account(&session.account);
 
     let body = format_resume_prompt(session, active_account, quota.as_ref());
     let buttons = format_resume_buttons(state.focused);
@@ -52,24 +50,4 @@ pub fn render_confirm_overlay(
         .alignment(Alignment::Center)
         .block(Block::default().borders(Borders::TOP));
     frame.render_widget(button_bar, chunks[1]);
-}
-
-/// Computes a centered rectangle of the given percentage width/height.
-fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
-    let vertical = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Percentage((100 - percent_y) / 2),
-            Constraint::Percentage(percent_y),
-            Constraint::Percentage((100 - percent_y) / 2),
-        ])
-        .split(area);
-    Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage((100 - percent_x) / 2),
-            Constraint::Percentage(percent_x),
-            Constraint::Percentage((100 - percent_x) / 2),
-        ])
-        .split(vertical[1])[1]
 }

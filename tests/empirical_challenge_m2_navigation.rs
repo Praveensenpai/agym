@@ -613,7 +613,12 @@ fn test_adv_presentation_formatting_bounds() {
     assert!(!HELP_SESSIONS_DEFAULT.is_empty());
     assert_eq!(TITLE_SESSION_DETAIL, " 🔍 Session Detail Preview ");
     assert!(!HELP_SESSIONS_CONFIRM.is_empty());
+    assert!(!HELP_ACCOUNTS_UPDATE.is_empty());
     assert!(!TITLE_SESSION_CONFIRM.is_empty());
+
+    let centered = centered_rect(50, 50, ratatui::layout::Rect::new(0, 0, 100, 40));
+    assert_eq!(centered.width, 50);
+    assert_eq!(centered.height, 20);
 
     let prompt = format_resume_prompt(&sess, "activeuser", None);
     assert!(prompt.contains("belongs to account 'default'"));

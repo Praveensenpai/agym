@@ -17,13 +17,13 @@ main.rs ──> clap CLI Parser ──┬──> [Save/Switch Account] ──> a
 
 ## 3. Module & Interface Skeleton
 
-### `src/main.rs` (Role: cli, Lines: 75)
-- **Responsibility**: Application entrypoint, CLI argument definition, dispatch to account switching, token saving, shell completion, or TUI.
-- **Imports**: `crate::account::*`, `anyhow::Result`, `clap::{CommandFactory, Parser, Subcommand}`, `clap_complete::{generate, Shell}`, `crate::ui`
+### `src/main.rs` (Role: cli, Lines: 82)
+- **Responsibility**: Application entrypoint, CLI argument definition, dispatch to account switching, token saving, self-update, shell completion, or TUI.
+- **Imports**: `crate::account::*`, `crate::update`, `anyhow::Result`, `clap::{CommandFactory, Parser, Subcommand}`, `clap_complete::{generate, Shell}`, `crate::ui`
 - **Types & Enums**:
   ```rust
   struct Cli { version: Option<bool>, account: Option<String>, command: Option<Commands> }
-  enum Commands { Save, Completions { shell: Shell } }
+  enum Commands { Save, Update { yes: bool }, Completions { shell: Shell } }
   ```
 - **Public Functions & Signatures**:
   ```rust
@@ -32,18 +32,19 @@ main.rs ──> clap CLI Parser ──┬──> [Save/Switch Account] ──> a
 - **Consumers**: OS process execution.
 - **Side Effects**: stdout/stderr output, TUI initialization, process exit.
 
-### `src/account/auth.rs` (Role: domain/infra, Lines: 179)
-- **Responsibility**: Google OAuth2 `id_token` JWT decoding, unpadded/padded base64 parsing, tokeninfo network resolution fallback.
+### `src/account/auth.rs` (Role: domain/infra, Lines: 226)
+- **Responsibility**: Google OAuth2 `id_token` JWT decoding, `id_token_email` metadata extraction, base64 payload parsing, tokeninfo network fallback.
 - **Imports**: `base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD}`, `reqwest::blocking::Client`, `serde_json::Value`
 - **Public Functions & Signatures**:
   ```rust
+  pub fn extract_email_from_token_json_offline(token_json: &str) -> Option<String>
   pub fn extract_email_from_token_json(token_json: &str) -> Option<String>
   pub fn extract_email_from_jwt(id_token: &str) -> Option<String>
   pub fn decode_jwt_payload(payload_b64: &str) -> Option<Vec<u8>>
   pub fn fetch_email_from_tokeninfo(access_token: &str) -> Option<String>
   ```
 - **Consumers**: `account::store`, `account::mod`
-- **Side Effects**: HTTPS GET to `www.googleapis.com/oauth2/v1/tokeninfo`.
+- **Side Effects**: HTTPS GET to `www.googleapis.com/oauth2/v1/tokeninfo` only when offline claims/metadata are absent.
 
 ### `src/account/keyring.rs` (Role: infra)
 - **Responsibility**: Platform-native credential read/write/clear operations for the active Antigravity token.
@@ -61,8 +62,8 @@ main.rs ──> clap CLI Parser ──┬──> [Save/Switch Account] ──> a
 - **Consumers**: `account::store`, `account::mod`
 - **Side Effects**: Spawns the platform keyring command with stdin/stdout piping where supported.
 
-### `src/account/store.rs` (Role: domain/infra, Lines: 373)
-- **Responsibility**: Account file persistence in `~/.gemini-accounts/`, profile symlink management in `~/.gemini-profiles/`, and SQLite sync.
+### `src/account/store.rs` + `src/account/store_tests.rs` (Role: domain/infra, Lines: 343 + 160)
+- **Responsibility**: Account file persistence in `~/.gemini-accounts/`, profile symlink management in `~/.gemini-profiles/`, SQLite sync, and offline/online active account resolution.
 - **Imports**: `super::auth`, `super::keyring`, `crate::quota::{clear_quota_cache, fetch_quota_cached, load_quota_cache, AccountQuotaInfo}`, `rusqlite::Connection`
 - **Types & Enums**:
   ```rust
@@ -78,15 +79,21 @@ main.rs ──> clap CLI Parser ──┬──> [Save/Switch Account] ──> a
   pub fn save_current_account() -> Option<String>
   pub fn update_sqlite_db(email: &str) -> Result<()>
   pub fn update_gemini_profile(email: &str) -> Result<()>
+  pub fn current_active_email() -> Option<String>
+  pub fn current_active_email_offline() -> Option<String>
+  pub fn has_active_keyring_token() -> bool
+  pub fn cached_quota_in_map(cache: HashMap<String, AccountQuotaInfo>, account_prefix: &str) -> Option<AccountQuotaInfo>
+  pub fn cached_quota_for_account(account_prefix: &str) -> Option<AccountQuotaInfo>
+  pub fn list_account_infos_in_dir<F>(acc_dir: &Path, quota_for: F, current_email: Option<&str>) -> Vec<AccountInfo>
+  pub fn list_account_infos_with_active<F>(quota_for: F, current_email: Option<&str>) -> Vec<AccountInfo>
   pub fn list_account_infos_with<F>(quota_for: F, detect_active: bool) -> Vec<AccountInfo>
   pub fn list_account_infos(no_cache: bool) -> Vec<AccountInfo>
   pub fn list_account_infos_cached() -> Vec<AccountInfo>
-  pub fn current_active_email() -> Option<String>
   pub fn email_prefix(email: &str) -> &str
   pub fn set_active_account(target: &str) -> Result<()>
   pub fn remove_account(account_name: &str) -> Result<()>
   ```
-- **Consumers**: `main.rs`, `account::mod`, `ui::accounts`, `ui::sessions`
+- **Consumers**: `main.rs`, `account::mod`, `ui::accounts`, `ui::sessions`, `ui::sessions::confirm`
 - **Side Effects**: Filesystem reads/writes, SQLite database updates, symlink replacement.
 
 ### `src/quota.rs` (Role: infra/domain, Lines: 394)
@@ -152,7 +159,29 @@ main.rs ──> clap CLI Parser ──┬──> [Save/Switch Account] ──> a
 - **Public Functions**: `pub fn import_conversation(account: &str, cid: &str) -> Result<String>`
 - **Side Effects**: Filesystem copy into `~/.gemini/antigravity-cli/`, SQLite inserts.
 
-### `src/ui/mod.rs` (Role: tui, Lines: 43)
+### `src/update.rs` + `src/update_tests.rs` (Role: infra/cli, Lines: 354 + 132)
+- **Responsibility**: GitHub Releases latest-version lookup, semantic version comparison, 24-hour background check throttling (`.update_state.json`), and atomic binary self-replacement.
+- **Imports**: `crate::account::store::get_accounts_dir`, `anyhow::{anyhow, bail, Context, Result}`, `inquire::Confirm`, `reqwest::blocking::Client`, `serde::{Deserialize, Serialize}`
+- **Types & Enums**:
+  ```rust
+  pub struct UpdateState { pub last_checked_at: u64, pub ignored_forever: bool }
+  pub struct ReleaseInfo { pub version: String, pub tag_name: String, pub download_url: String }
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  pub fn current_version() -> &'static str
+  pub fn parse_semver(raw: &str) -> Option<(u64, u64, u64)>
+  pub fn is_newer_version(current: &str, candidate: &str) -> bool
+  pub fn fetch_latest_release() -> Result<ReleaseInfo>
+  pub fn check_update_if_due() -> Option<ReleaseInfo>
+  pub fn mark_ignored_forever() -> Result<()>
+  pub fn perform_update(release: &ReleaseInfo) -> Result<()>
+  pub fn run_update_cli(auto_yes: bool) -> Result<()>
+  ```
+- **Consumers**: `main.rs`, `ui::accounts`, `ui::accounts::update_modal`
+- **Side Effects**: HTTPS GET to GitHub Releases API/assets, `~/.gemini-accounts/.update_state.json`, `tar` extraction, atomic `rename` over `current_exe()`.
+
+### `src/ui/mod.rs` (Role: tui, Lines: 58)
 - **Responsibility**: Crossterm raw terminal guard and TUI lifecycle switching between Accounts and Sessions views.
 - **Imports**: `crossterm::{execute, terminal::*}, ratatui::backend::CrosstermBackend, ratatui::Terminal`
 - **Types & Enums**:
@@ -167,16 +196,16 @@ main.rs ──> clap CLI Parser ──┬──> [Save/Switch Account] ──> a
 - **Consumers**: `main.rs`, `ui::accounts`, `ui::sessions`
 - **Side Effects**: Terminal raw mode, alternate screen buffer.
 
-### `src/ui/accounts.rs` (Role: tui, Lines: 222)
-- **Responsibility**: Interactive account switcher table, live background quota refresh thread, search filtering, and keybindings.
+### `src/ui/accounts.rs` + `src/ui/accounts/{table,update_modal}.rs` + `src/ui/accounts_tests.rs` (Role: tui, Lines: 319 + 115 + 153 + 49)
+- **Responsibility**: Interactive account switcher table, offline active status detection on cached load, background quota/tokeninfo refresh worker, 24-hour background update check with `Yes`/`No`/`Ignore (Forever)` popup, search filtering, and keybindings.
 - **Consumers**: `ui::mod`, `ui::sessions`
 
-### `src/ui/sessions.rs` (Role: tui, Lines: ~400)
-- **Responsibility**: Interactive session explorer table with Account column, prompt detail pane, in-TUI account-switch confirmation overlay rendering quota info plus colored keyboard-navigable Yes/No buttons, and `agy --conversation <cid>` execution after `set_active_account` when the session owner differs from the active account.
+### `src/ui/sessions.rs` (Role: tui, Lines: 326)
+- **Responsibility**: Interactive session explorer table with Account column, prompt detail pane, in-TUI account-switch confirmation overlay (`confirm.rs` using `cached_quota_for_account`), and `agy --conversation <cid>` execution after `set_active_account` when the session owner differs from the active account.
 - **Outcomes**: `Quit`, `SwitchToAccounts`, `ResumeSession(cid)`, `SwitchAndResume { account, cid }`.
 - **Consumers**: `ui::mod`, `ui::accounts`
 
-### `src/ui/widgets.rs` (Role: tui/presentation, Lines: 357)
+### `src/ui/widgets.rs` (Role: tui/presentation, Lines: 341)
 - **Responsibility**: Pure deterministic layout math, circular glyph quota progress meter formatting, styling constants, and unit testable widget logic.
 - **Consumers**: `ui::accounts`, `ui::sessions`, `account::mod`
 
@@ -201,6 +230,7 @@ cargo fmt --check
 ```
 
 ## 6. Recent Iteration Changes
+- **2026-12-16**: Added `agym update` (`-y`/`--yes`) CLI self-updater and 24-hour background TUI update check (`src/update.rs`, `src/ui/accounts/update_modal.rs`) with `Yes` / `No` / `Ignore (Forever)` popup persisted in `~/.gemini-accounts/.update_state.json`. Also fixed all accounts appearing as `INACTIVE` / `Active: None` when the 5-minute quota cache is fresh (`v0.0.13`): `list_account_infos_cached()` now detects active status offline via `current_active_email_offline()` + `id_token_email` metadata, `AccountsApp::new()` triggers fallback refresh if a keyring token is present without a matched active profile, and `sessions/confirm.rs` reads `cached_quota_for_account()` directly. Added CI `fmt`/`clippy`/`test` gates to `.github/workflows/release.yml`.
 - **2026-10-05**: Fixed cross-account "Copy & continue" so `agy` actually resumes the imported conversation. Root cause: the cloned `conversation_summaries.raw_summary` protobuf still embedded the source CID, so `agy` followed it into a non-existent conversation and opened an empty shell. `import_conversation` now rewrites three identities to the new CID: `trajectory_meta.cascade_id`, `raw_summary` embedded bytes, and the `jetbox_summaries_proto.pb` record. Verified end-to-end against foreign `ptandel755` conversations (312-step and 33-step), both loading full history.
 - **2026-10-05**: Added cross-account "Copy & continue". The Session Explorer resume overlay now offers three colored buttons (`Switch` / `Copy & continue` / `Cancel`); Copy imports the conversation into the active profile under a new CID (`import_conversation`), then resumes it. Split `session.rs`->`session/import.rs`, `ui/sessions.rs`->`ui/sessions/{confirm,table}.rs`, `ui/widgets.rs`->`ui/widgets/quota.rs` to honor the <400-line rule.
 - **2026-10-05**: Replaced the typed `[y/N]` switch prompt with colored, keyboard-navigable Yes/No buttons in the Session Explorer overlay. `Yes` (green) is focused by default; `←/→`/`Tab` toggles focus, `Enter` activates the focused button, `y`/`n`/`Esc` remain shortcuts. Added `ConfirmState`, `format_resume_buttons()`, and `BUTTON_YES_LABEL`/`BUTTON_NO_LABEL`.

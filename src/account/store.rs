@@ -3,16 +3,17 @@
 //! This module manages files in `~/.gemini-accounts/`, profile storage in `~/.gemini-profiles/`,
 //! synchronization with Antigravity SQLite state databases, and account listing/sorting.
 
-use super::auth::extract_email_from_token_json;
+use super::auth::{extract_email_from_token_json, extract_email_from_token_json_offline};
 use super::keyring::{get_current_keyring_token, write_keyring_token};
 use crate::quota::{clear_quota_cache, fetch_quota_cached, load_quota_cache, AccountQuotaInfo};
 use anyhow::{anyhow, bail, Result};
 use colored::Colorize;
 use rusqlite::Connection;
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::Write;
 use std::os::unix::fs as unix_fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Subdirectory name under the user home directory where account token JSON files are stored.
 pub const ACCOUNTS_DIR_NAME: &str = ".gemini-accounts";
@@ -79,6 +80,33 @@ pub fn get_gemini_link() -> PathBuf {
 pub fn current_active_email() -> Option<String> {
     let token = get_current_keyring_token()?;
     extract_email_from_token_json(&token)
+}
+
+/// Resolves the active keyring account email without making network calls.
+pub fn current_active_email_offline() -> Option<String> {
+    let token = get_current_keyring_token()?;
+    extract_email_from_token_json_offline(&token)
+}
+
+/// Returns whether a credential payload is currently stored in the OS keyring.
+pub fn has_active_keyring_token() -> bool {
+    get_current_keyring_token().is_some()
+}
+
+/// Returns the non-expired cached quota matching `account_prefix` from an in-memory cache map.
+pub fn cached_quota_in_map(
+    cache: HashMap<String, AccountQuotaInfo>,
+    account_prefix: &str,
+) -> Option<AccountQuotaInfo> {
+    cache
+        .into_iter()
+        .find(|(email, quota)| email_prefix(email) == account_prefix && !quota.is_expired())
+        .map(|(_, quota)| quota)
+}
+
+/// Returns the non-expired cached quota for an account matching the given email prefix.
+pub fn cached_quota_for_account(account_prefix: &str) -> Option<AccountQuotaInfo> {
+    cached_quota_in_map(load_quota_cache(), account_prefix)
 }
 
 /// Resolves the saved profile prefix (the email local-part) for an account email.
@@ -155,42 +183,38 @@ fn account_quota_priority(account: &AccountInfo) -> u32 {
         .unwrap_or(0)
 }
 
-/// Discovers saved accounts, fetches quota via the provided closure, and sorts by quota descending.
-pub fn list_account_infos_with<F>(mut quota_for: F, detect_active: bool) -> Vec<AccountInfo>
+/// Discovers saved accounts in `acc_dir` with a pre-resolved active email, fetches quota
+/// via the provided closure, and sorts by quota descending.
+pub fn list_account_infos_in_dir<F>(
+    acc_dir: &Path,
+    mut quota_for: F,
+    current_email: Option<&str>,
+) -> Vec<AccountInfo>
 where
     F: FnMut(&str, &PathBuf) -> Option<AccountQuotaInfo>,
 {
-    let current_email = if detect_active {
-        let _ = save_current_account();
-        let current_token = get_current_keyring_token();
-        current_token
-            .as_deref()
-            .and_then(extract_email_from_token_json)
-    } else {
-        None
-    };
-
-    let acc_dir = get_accounts_dir();
     let mut accounts = Vec::new();
 
     if let Ok(entries) = fs::read_dir(acc_dir) {
         for entry in entries.filter_map(|e| e.ok()) {
             let path = entry.path();
-            if path.extension() == Some(std::ffi::OsStr::new(JSON_EXTENSION)) {
-                if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                    if stem.starts_with('.') {
-                        continue;
-                    }
-                    let is_active = Some(stem) == current_email.as_deref();
-                    let quota = quota_for(stem, &path);
-                    accounts.push(AccountInfo {
-                        email: stem.to_string(),
-                        is_active,
-                        quota,
-                        file_path: path,
-                    });
-                }
+            if path.extension() != Some(std::ffi::OsStr::new(JSON_EXTENSION)) {
+                continue;
             }
+            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            if stem.starts_with('.') {
+                continue;
+            }
+            let is_active = current_email.is_some_and(|e| e.eq_ignore_ascii_case(stem));
+            let quota = quota_for(stem, &path);
+            accounts.push(AccountInfo {
+                email: stem.to_string(),
+                is_active,
+                quota,
+                file_path: path,
+            });
         }
     }
 
@@ -203,6 +227,32 @@ where
     accounts
 }
 
+/// Discovers saved accounts with a pre-resolved active email, fetches quota via the
+/// provided closure, and sorts by quota descending.
+pub fn list_account_infos_with_active<F>(
+    quota_for: F,
+    current_email: Option<&str>,
+) -> Vec<AccountInfo>
+where
+    F: FnMut(&str, &PathBuf) -> Option<AccountQuotaInfo>,
+{
+    list_account_infos_in_dir(&get_accounts_dir(), quota_for, current_email)
+}
+
+/// Discovers saved accounts, fetches quota via the provided closure, and sorts by quota descending.
+pub fn list_account_infos_with<F>(quota_for: F, detect_active: bool) -> Vec<AccountInfo>
+where
+    F: FnMut(&str, &PathBuf) -> Option<AccountQuotaInfo>,
+{
+    let current_email = if detect_active {
+        save_current_account().or_else(current_active_email)
+    } else {
+        None
+    };
+
+    list_account_infos_with_active(quota_for, current_email.as_deref())
+}
+
 /// Returns all saved account profiles with quota metrics, optionally bypassing cache.
 pub fn list_account_infos(no_cache: bool) -> Vec<AccountInfo> {
     list_account_infos_with(
@@ -211,12 +261,14 @@ pub fn list_account_infos(no_cache: bool) -> Vec<AccountInfo> {
     )
 }
 
-/// Loads only non-expired quota data from disk so the TUI can render immediately.
+/// Loads non-expired cached quota data from disk and detects active status offline
+/// so the TUI can render immediately without network calls.
 pub fn list_account_infos_cached() -> Vec<AccountInfo> {
     let cache = load_quota_cache();
-    list_account_infos_with(
+    let current_email = current_active_email_offline();
+    list_account_infos_with_active(
         |stem, _| cache.get(stem).filter(|quota| !quota.is_expired()).cloned(),
-        false,
+        current_email.as_deref(),
     )
 }
 
@@ -287,97 +339,5 @@ pub fn remove_account(account_name: &str) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_prefix_extraction() {
-        let email = "user.name@example.com";
-        let prefix = email.split('@').next().unwrap_or(email);
-        assert_eq!(prefix, "user.name");
-
-        let non_email = "plain_user";
-        let prefix_non = non_email.split('@').next().unwrap_or(non_email);
-        assert_eq!(prefix_non, "plain_user");
-    }
-
-    #[test]
-    fn test_get_home_not_empty() {
-        let home = get_home();
-        assert!(!home.as_os_str().is_empty());
-    }
-
-    #[test]
-    fn test_account_info_debug_and_clone() {
-        let acc = AccountInfo {
-            email: "test@domain.com".to_string(),
-            is_active: true,
-            quota: None,
-            file_path: PathBuf::from("/tmp/test@domain.com.json"),
-        };
-        let cloned = acc.clone();
-        assert_eq!(cloned.email, "test@domain.com");
-        assert!(cloned.is_active);
-        assert_eq!(cloned.file_path, PathBuf::from("/tmp/test@domain.com.json"));
-        let debug_str = format!("{:?}", acc);
-        assert!(debug_str.contains("test@domain.com"));
-    }
-
-    #[test]
-    fn test_account_priority_sorting() {
-        let mut accounts = [
-            AccountInfo {
-                email: "b@test.com".to_string(),
-                is_active: false,
-                quota: Some(AccountQuotaInfo {
-                    plan_type: None,
-                    gemini_week_percent: None,
-                    gemini_window_percent: Some(50),
-                    gemini_percent: Some(50),
-                    claude_week_percent: None,
-                    claude_window_percent: Some(20),
-                    claude_percent: Some(20),
-                    top_model_name: None,
-                    top_model_percent: None,
-                    fetched_at: 0,
-                    is_fresh: false,
-                }),
-                file_path: PathBuf::new(),
-            },
-            AccountInfo {
-                email: "a@test.com".to_string(),
-                is_active: false,
-                quota: Some(AccountQuotaInfo {
-                    plan_type: None,
-                    gemini_week_percent: None,
-                    gemini_window_percent: Some(90),
-                    gemini_percent: Some(90),
-                    claude_week_percent: None,
-                    claude_window_percent: Some(10),
-                    claude_percent: Some(10),
-                    top_model_name: None,
-                    top_model_percent: None,
-                    fetched_at: 0,
-                    is_fresh: false,
-                }),
-                file_path: PathBuf::new(),
-            },
-            AccountInfo {
-                email: "c@test.com".to_string(),
-                is_active: false,
-                quota: None,
-                file_path: PathBuf::new(),
-            },
-        ];
-
-        accounts.sort_by(|a, b| {
-            let pct_a = account_quota_priority(a);
-            let pct_b = account_quota_priority(b);
-            pct_b.cmp(&pct_a).then_with(|| a.email.cmp(&b.email))
-        });
-
-        assert_eq!(accounts[0].email, "a@test.com"); // 90%
-        assert_eq!(accounts[1].email, "b@test.com"); // 50%
-        assert_eq!(accounts[2].email, "c@test.com"); // 0%
-    }
-}
+#[path = "store_tests.rs"]
+mod tests;

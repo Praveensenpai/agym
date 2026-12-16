@@ -21,33 +21,45 @@ pub const JWT_PAYLOAD_INDEX: usize = 1;
 /// Request timeout in seconds for tokeninfo network validation queries.
 pub const TOKENINFO_TIMEOUT_SECS: u64 = 5;
 
-/// Extracts the user email from a raw token JSON string.
-///
-/// Supports legacy `id_token` JWT payloads (both top-level and nested under `token`),
-/// and falls back to Google's `tokeninfo` endpoint when only an `access_token` is available.
-pub fn extract_email_from_token_json(token_json: &str) -> Option<String> {
+/// Extracts a trimmed, non-empty string field from top-level JSON or a nested `token` object.
+fn extract_token_field<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a str> {
+    value
+        .get(key)
+        .and_then(|v| v.as_str())
+        .or_else(|| {
+            value
+                .get("token")
+                .and_then(|t| t.get(key))
+                .and_then(|v| v.as_str())
+        })
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+/// Extracts the user email offline from `id_token` JWT claims or `id_token_email` metadata.
+pub fn extract_email_from_token_json_offline(token_json: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(token_json).ok()?;
 
-    // Try id_token JWT path first (legacy format)
-    let id_token = v.get("id_token").and_then(|t| t.as_str()).or_else(|| {
-        v.get("token")
-            .and_then(|t| t.get("id_token"))
-            .and_then(|t| t.as_str())
-    });
-
-    if let Some(id_token) = id_token {
+    if let Some(id_token) = extract_token_field(&v, "id_token") {
         if let Some(email) = extract_email_from_jwt(id_token) {
             return Some(email);
         }
     }
 
-    // Fallback: new token format has no id_token — resolve email via Google tokeninfo API
-    let access_token = v.get("access_token").and_then(|t| t.as_str()).or_else(|| {
-        v.get("token")
-            .and_then(|t| t.get("access_token"))
-            .and_then(|t| t.as_str())
-    })?;
+    extract_token_field(&v, "id_token_email").map(ToString::to_string)
+}
 
+/// Extracts the user email from a raw token JSON string.
+///
+/// Checks offline fields (`id_token` JWT and `id_token_email`) first, and falls back to
+/// Google's `tokeninfo` endpoint when only an `access_token` is available.
+pub fn extract_email_from_token_json(token_json: &str) -> Option<String> {
+    if let Some(email) = extract_email_from_token_json_offline(token_json) {
+        return Some(email);
+    }
+
+    let v: serde_json::Value = serde_json::from_str(token_json).ok()?;
+    let access_token = extract_token_field(&v, "access_token")?;
     fetch_email_from_tokeninfo(access_token)
 }
 
@@ -174,5 +186,41 @@ mod tests {
         // {"sub":"12345"}
         let jwt = "header.eyJzdWIiOiIxMjM0NSJ9.sig";
         assert_eq!(extract_email_from_jwt(jwt), None);
+    }
+
+    #[test]
+    fn test_extract_email_from_id_token_email_field() {
+        let token_json = r#"{
+            "auth_method": "consumer",
+            "id_token_email": "active@gmail.com",
+            "token": {
+                "access_token": "expired-token",
+                "refresh_token": "refresh-token"
+            }
+        }"#;
+        assert_eq!(
+            extract_email_from_token_json_offline(token_json),
+            Some("active@gmail.com".to_string())
+        );
+        assert_eq!(
+            extract_email_from_token_json(token_json),
+            Some("active@gmail.com".to_string())
+        );
+
+        let nested_json = r#"{
+            "token": {
+                "id_token_email": "  nested-meta@gmail.com  "
+            }
+        }"#;
+        assert_eq!(
+            extract_email_from_token_json_offline(nested_json),
+            Some("nested-meta@gmail.com".to_string())
+        );
+
+        let blank_json = r#"{
+            "id_token_email": "   ",
+            "token": { "access_token": "ya29.only" }
+        }"#;
+        assert_eq!(extract_email_from_token_json_offline(blank_json), None);
     }
 }

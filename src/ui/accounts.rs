@@ -3,26 +3,27 @@
 //! Provides the primary TUI table listing saved Antigravity profiles, active status badges,
 //! live quota meters, and asynchronous background quota refresh worker thread communication.
 
+mod table;
+mod update_modal;
+
 use crate::account::{
-    interactive_remove_account, list_account_infos, list_account_infos_cached, prepare_new_session,
-    set_active_account, AccountInfo,
+    has_active_keyring_token, interactive_remove_account, list_account_infos,
+    list_account_infos_cached, prepare_new_session, set_active_account, AccountInfo,
 };
 use crate::ui::widgets::{
-    account_status_label, filter_account_indices, format_accounts_header, format_quota_cell_line,
-    format_refresh_cooldown, next_index, prev_index, style_dimmed, style_header, style_selected,
-    style_warning, COOLDOWN_DISPLAY_DURATION, EVENT_POLL_TIMEOUT, HELP_ACCOUNTS_ALREADY_RUNNING,
-    HELP_ACCOUNTS_DEFAULT, HELP_ACCOUNTS_REFRESHING, REFRESH_COOLDOWN, REFRESH_COOLDOWN_SECS,
+    filter_account_indices, format_refresh_cooldown, next_index, prev_index,
+    COOLDOWN_DISPLAY_DURATION, EVENT_POLL_TIMEOUT, HELP_ACCOUNTS_ALREADY_RUNNING, REFRESH_COOLDOWN,
+    REFRESH_COOLDOWN_SECS,
 };
 use crate::ui::{run_sessions_tui, TerminalGuard};
+use crate::update::{check_update_if_due, mark_ignored_forever, perform_update, ReleaseInfo};
 use anyhow::Result;
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
-use ratatui::{
-    layout::{Constraint, Direction, Layout},
-    widgets::{Block, Borders, Cell, Paragraph, Row, Table, TableState},
-    Frame,
-};
+use ratatui::{widgets::TableState, Frame};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::Instant;
+use table::render_accounts_layout;
+use update_modal::{handle_update_key, render_update_overlay, UpdateModalAction, UpdateModalState};
 
 /// Result payload from background quota refreshes: `(accounts_list, is_fresh_data)`.
 pub type AccountsRefreshResult = (Vec<AccountInfo>, bool);
@@ -46,6 +47,20 @@ pub enum AccountsOutcome {
     InteractiveRemove,
     /// Switch active Antigravity profile to the specified account email.
     SwitchAccount(String),
+    /// Download and install a newer release of agym.
+    PerformUpdate(ReleaseInfo),
+}
+
+/// Determines whether `AccountsApp` should spawn a background refresh on startup.
+fn should_refresh_accounts(
+    accounts: &[AccountInfo],
+    has_keyring_token: impl FnOnce() -> bool,
+) -> bool {
+    let has_valid_cache = !accounts.is_empty()
+        && accounts
+            .iter()
+            .all(|a| a.quota.as_ref().is_some_and(|q| !q.is_expired()));
+    !has_valid_cache || (accounts.iter().all(|a| !a.is_active) && has_keyring_token())
 }
 
 /// State machine for the interactive Accounts TUI view.
@@ -68,6 +83,10 @@ pub struct AccountsApp {
     pub tx: QuotaSender,
     /// Channel receiver to collect fresh account quota results from worker thread.
     pub rx: QuotaReceiver,
+    /// Channel receiver for background 24-hour release update notifications.
+    pub update_rx: Receiver<ReleaseInfo>,
+    /// Active update confirmation popup modal, when a newer release was found.
+    pub pending_update: Option<UpdateModalState>,
 }
 
 impl AccountsApp {
@@ -76,37 +95,43 @@ impl AccountsApp {
     pub fn new() -> Self {
         let mut state = TableState::default();
         let accounts = list_account_infos_cached();
-        let has_valid_cache = !accounts.is_empty()
-            && accounts
-                .iter()
-                .all(|a| a.quota.as_ref().is_some_and(|q| !q.is_expired()));
+        let should_refresh = should_refresh_accounts(&accounts, has_active_keyring_token);
 
         let (tx, rx): (QuotaSender, QuotaReceiver) = channel();
+        let (update_tx, update_rx): (Sender<ReleaseInfo>, Receiver<ReleaseInfo>) = channel();
         if !accounts.is_empty() {
             state.select(Some(0));
         }
 
-        if !has_valid_cache {
+        if should_refresh {
             let tx_clone = tx.clone();
             std::thread::spawn(move || {
                 let _ = tx_clone.send((list_account_infos(false), true));
             });
         }
 
+        std::thread::spawn(move || {
+            if let Some(release) = check_update_if_due() {
+                let _ = update_tx.send(release);
+            }
+        });
+
         Self {
             state,
             accounts,
             filter: String::new(),
             searching: false,
-            is_refreshing: !has_valid_cache,
+            is_refreshing: should_refresh,
             last_refresh_time: None,
             cooldown_msg: None,
             tx,
             rx,
+            update_rx,
+            pending_update: None,
         }
     }
 
-    /// Polls background channel receiver for refreshed account quota payloads.
+    /// Polls background channel receivers for quota updates and 24-hour release checks.
     pub fn poll_updates(&mut self) {
         if let Ok((fresh_accounts, is_fresh)) = self.rx.try_recv() {
             self.accounts = fresh_accounts;
@@ -116,6 +141,12 @@ impl AccountsApp {
             if self.state.selected().is_none() && !self.accounts.is_empty() {
                 self.state.select(Some(0));
             }
+        }
+        if let Ok(release) = self.update_rx.try_recv() {
+            self.pending_update = Some(UpdateModalState {
+                release,
+                focused: 0,
+            });
         }
     }
 
@@ -159,6 +190,25 @@ impl AccountsApp {
         key: KeyEvent,
         filtered_indices: &[usize],
     ) -> Option<AccountsOutcome> {
+        if let Some(modal) = self.pending_update.as_mut() {
+            return match handle_update_key(modal, key) {
+                Some(UpdateModalAction::PerformUpdate(release)) => {
+                    self.pending_update = None;
+                    Some(AccountsOutcome::PerformUpdate(release))
+                }
+                Some(UpdateModalAction::Dismiss) => {
+                    self.pending_update = None;
+                    None
+                }
+                Some(UpdateModalAction::IgnoreForever) => {
+                    self.pending_update = None;
+                    let _ = mark_ignored_forever();
+                    None
+                }
+                None => None,
+            };
+        }
+
         if self.searching {
             match key.code {
                 KeyCode::Esc => {
@@ -217,92 +267,10 @@ impl AccountsApp {
 
     /// Renders header, accounts table with quota badges, and footer banner into the frame.
     pub fn render(&mut self, frame: &mut Frame, filtered_indices: &[usize]) {
-        let chunks = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(3),
-                Constraint::Min(6),
-                Constraint::Length(3),
-            ])
-            .split(frame.area());
-
-        let active_acc = self
-            .accounts
-            .iter()
-            .find(|a| a.is_active)
-            .map(|a| a.email.as_str())
-            .unwrap_or("None");
-
-        let header = Paragraph::new(format_accounts_header(
-            self.accounts.len(),
-            active_acc,
-            self.is_refreshing,
-        ))
-        .style(style_header())
-        .block(Block::default().borders(Borders::ALL));
-        frame.render_widget(header, chunks[0]);
-
-        let rows: Vec<Row> = if self.accounts.is_empty() {
-            vec![Row::new(vec![
-                Cell::from(""),
-                Cell::from("⏳ Loading accounts…"),
-                Cell::from("Please wait"),
-            ])]
-        } else {
-            filtered_indices
-                .iter()
-                .enumerate()
-                .filter_map(|(table_idx, &idx)| self.accounts.get(idx).map(|acc| (table_idx, acc)))
-                .map(|(table_idx, acc)| {
-                    let is_selected = self.state.selected() == Some(table_idx);
-                    let status_cell = Cell::from(account_status_label(acc.is_active));
-                    let email_cell = Cell::from(acc.email.clone());
-                    let quota_cell =
-                        Cell::from(format_quota_cell_line(acc.quota.as_ref(), is_selected));
-                    Row::new(vec![status_cell, email_cell, quota_cell])
-                })
-                .collect()
-        };
-
-        let table = Table::new(
-            rows,
-            [
-                Constraint::Length(12),
-                Constraint::Length(28),
-                Constraint::Min(58),
-            ],
-        )
-        .header(Row::new(vec!["Status", "Account Email", "Quota Metrics"]).style(style_header()))
-        .block(Block::default().borders(Borders::ALL))
-        .row_highlight_style(style_selected());
-
-        frame.render_stateful_widget(table, chunks[1], &mut self.state);
-
-        let (status_text, footer_style) = if let Some((ref msg, show_until)) = self.cooldown_msg {
-            if Instant::now() < show_until {
-                (msg.clone(), style_warning())
-            } else {
-                self.cooldown_msg = None;
-                (HELP_ACCOUNTS_DEFAULT.to_string(), style_dimmed())
-            }
-        } else if self.is_refreshing {
-            (HELP_ACCOUNTS_REFRESHING.to_string(), style_warning())
-        } else if self.searching {
-            (
-                format!(
-                    " Search: {} (Press Enter to confirm, Esc to clear)",
-                    self.filter
-                ),
-                style_header(),
-            )
-        } else {
-            (HELP_ACCOUNTS_DEFAULT.to_string(), style_dimmed())
-        };
-
-        let footer = Paragraph::new(status_text)
-            .style(footer_style)
-            .block(Block::default().borders(Borders::ALL));
-        frame.render_widget(footer, chunks[2]);
+        render_accounts_layout(self, frame, filtered_indices);
+        if let Some(ref modal) = self.pending_update {
+            render_update_overlay(frame, modal);
+        }
     }
 }
 
@@ -342,5 +310,10 @@ pub fn run_accounts_tui() -> Result<()> {
         AccountsOutcome::PrepareNewSession => prepare_new_session(),
         AccountsOutcome::InteractiveRemove => interactive_remove_account(),
         AccountsOutcome::SwitchAccount(email) => set_active_account(&email),
+        AccountsOutcome::PerformUpdate(release) => perform_update(&release),
     }
 }
+
+#[cfg(test)]
+#[path = "accounts_tests.rs"]
+mod tests;

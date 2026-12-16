@@ -39,6 +39,9 @@ pub const HELP_SESSIONS_DEFAULT: &str =
 /// Help text shown while the switch-account confirmation overlay is active.
 pub const HELP_SESSIONS_CONFIRM: &str =
     " [←/→ or Tab] Select | [Enter] Confirm | [s] Switch | [c] Copy | [Esc] Cancel";
+/// Help text shown while the TUI update prompt overlay is active.
+pub const HELP_ACCOUNTS_UPDATE: &str =
+    " [←/→ or Tab] Select | [Enter] Confirm | [y] Yes | [n] No | [i] Ignore (Forever)";
 /// Title displayed on the Session Detail Preview pane border.
 pub const TITLE_SESSION_DETAIL: &str = " 🔍 Session Detail Preview ";
 /// Title displayed on the switch-account confirmation overlay border.
@@ -245,15 +248,12 @@ pub fn format_resume_prompt(
     )
 }
 
-/// Builds the styled three-button line (`Switch`, `Copy & continue`, `Cancel`),
-/// highlighting the focused button by index.
+/// Builds a styled three-button bar for centered modal overlays.
 #[must_use]
-pub fn format_resume_buttons(focused: usize) -> Line<'static> {
-    let buttons = [
-        (BUTTON_SWITCH_LABEL, Color::Green),
-        (BUTTON_COPY_LABEL, Color::Cyan),
-        (BUTTON_CANCEL_LABEL, Color::Red),
-    ];
+pub fn format_three_button_bar(
+    buttons: [(&'static str, Color); 3],
+    focused: usize,
+) -> Line<'static> {
     let mut spans = Vec::with_capacity(buttons.len() * 2);
     for (i, (label, color)) in buttons.iter().enumerate() {
         if i > 0 {
@@ -265,6 +265,20 @@ pub fn format_resume_buttons(focused: usize) -> Line<'static> {
         ));
     }
     Line::from(spans)
+}
+
+/// Builds the styled three-button line (`Switch`, `Copy & continue`, `Cancel`),
+/// highlighting the focused button by index.
+#[must_use]
+pub fn format_resume_buttons(focused: usize) -> Line<'static> {
+    format_three_button_bar(
+        [
+            (BUTTON_SWITCH_LABEL, Color::Green),
+            (BUTTON_COPY_LABEL, Color::Cyan),
+            (BUTTON_CANCEL_LABEL, Color::Red),
+        ],
+        focused,
+    )
 }
 
 /// Cycles the button focus index left or right within the overlay button count.
@@ -288,6 +302,32 @@ fn button_style(focused: bool, color: Color) -> Style {
     } else {
         Style::default().fg(color).add_modifier(Modifier::BOLD)
     }
+}
+
+/// Computes a centered rectangle of the given percentage width and height.
+#[must_use]
+pub fn centered_rect(
+    percent_x: u16,
+    percent_y: u16,
+    area: ratatui::layout::Rect,
+) -> ratatui::layout::Rect {
+    use ratatui::layout::{Constraint, Direction, Layout};
+    let vertical = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Percentage((100 - percent_y) / 2),
+            Constraint::Percentage(percent_y),
+            Constraint::Percentage((100 - percent_y) / 2),
+        ])
+        .split(area);
+    Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Percentage((100 - percent_x) / 2),
+            Constraint::Percentage(percent_x),
+            Constraint::Percentage((100 - percent_x) / 2),
+        ])
+        .split(vertical[1])[1]
 }
 
 /// Formats the 15-second refresh cooldown remaining notification message.
