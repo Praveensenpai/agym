@@ -279,6 +279,43 @@ fn test_claude_hidden_when_not_in_plan() {
 }
 
 #[test]
+fn test_weekly_zero_hides_five_hour_window() {
+    let blocked = AccountQuotaInfo {
+        plan_type: Some("Pro".to_string()),
+        gemini_week_percent: Some(0),
+        gemini_window_percent: Some(100),
+        gemini_percent: Some(100),
+        claude_week_percent: None,
+        claude_window_percent: None,
+        claude_percent: None,
+        top_model_name: Some("Gemini".to_string()),
+        top_model_percent: Some(100),
+        fetched_at: 0,
+        is_fresh: false,
+        plan_checked: true,
+    };
+    assert_eq!(format_quota_badge(Some(&blocked)), "[Gemini: 0%(W)]");
+    let line = format_quota_cell_line(Some(&blocked), false);
+    let full_text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+    assert!(full_text.contains("Gemini"));
+    assert!(full_text.contains("W: ○   0%"));
+    assert!(!full_text.contains("5h"));
+    assert!(blocked.is_exhausted());
+
+    let active_week = AccountQuotaInfo {
+        gemini_week_percent: Some(2),
+        gemini_window_percent: Some(100),
+        gemini_percent: Some(100),
+        ..blocked
+    };
+    assert_eq!(
+        format_quota_badge(Some(&active_week)),
+        "[Gemini: 2%(W) 100%(5h)]"
+    );
+    assert!(!active_week.is_exhausted());
+}
+
+#[test]
 fn test_styles_instantiation() {
     assert_eq!(style_header().fg, Some(Color::Cyan));
     assert_eq!(style_selected().fg, Some(Color::Black));

@@ -78,7 +78,12 @@ pub fn append_model_quota_spans<'a>(spans: &mut Vec<Span<'a>>, cfg: ModelQuotaRe
     spans.push(Span::styled(cfg.name, name_style));
     spans.push(Span::styled(" [", dim_style));
 
-    match (cfg.week_pct, cfg.win_pct) {
+    let win_pct = if cfg.week_pct == Some(0) {
+        None
+    } else {
+        cfg.win_pct
+    };
+    match (cfg.week_pct, win_pct) {
         (Some(w), Some(h)) => {
             spans.push(Span::styled("W: ", dim_style));
             spans.push(Span::styled(quota_circle_glyph(w), val_style(w)));

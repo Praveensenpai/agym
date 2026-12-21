@@ -105,8 +105,10 @@ impl AccountQuotaInfo {
     }
 
     pub fn is_exhausted(&self) -> bool {
-        let gemini_zero = self.gemini_percent == Some(0);
-        let claude_zero = !self.has_claude_quota() || self.claude_percent == Some(0);
+        let gemini_zero = self.gemini_week_percent == Some(0) || self.gemini_percent == Some(0);
+        let claude_zero = !self.has_claude_quota()
+            || self.claude_week_percent == Some(0)
+            || self.claude_percent == Some(0);
         gemini_zero && claude_zero
     }
 
@@ -140,6 +142,7 @@ fn format_model_badge(
     percent: Option<u32>,
 ) -> Option<String> {
     match (week, window.or(percent)) {
+        (Some(0), _) => Some(format!("{label}: 0%(W)")),
         (Some(w), Some(h)) => Some(format!("{label}: {w}%(W) {h}%(5h)")),
         (Some(w), None) => Some(format!("{label}: {w}%(W)")),
         (None, Some(h)) => Some(format!("{label}: {h}%")),

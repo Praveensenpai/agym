@@ -97,7 +97,7 @@ main.rs ──> clap CLI Parser ──┬──> [Save/Switch Account] ──> a
 - **Side Effects**: Filesystem reads/writes, SQLite database updates, symlink replacement.
 
 ### `src/quota.rs` + `src/quota/parse.rs` (Role: infra/domain, Lines: 340 + 313)
-- **Responsibility**: Live CloudCode quota fetching via `daily-cloudcode-pa.googleapis.com` (`retrieveUserQuotaSummary`, `fetchAvailableModels`), OAuth token auto-refresh, model plan-availability detection (hides Claude pools when all Claude models are `disabled: true`), and local JSON disk caching (5-min TTL; legacy cache entries without `plan_checked` are treated as expired).
+- **Responsibility**: Live CloudCode quota fetching via `daily-cloudcode-pa.googleapis.com` (`retrieveUserQuotaSummary`, `fetchAvailableModels`), OAuth token auto-refresh, model plan-availability detection (hides Claude pools when all Claude models are `disabled: true`; hides the 5h window when weekly quota is 0%), and local JSON disk caching (5-min TTL; legacy cache entries without `plan_checked` are treated as expired).
 - **Imports**: `chrono::{DateTime, Local}`, `reqwest::blocking::Client`, `serde::{Deserialize, Serialize}`, `serde_json::Value`
 - **Types & Enums**:
   ```rust
@@ -221,7 +221,7 @@ main.rs ──> clap CLI Parser ──┬──> [Save/Switch Account] ──> a
 - **Consumers**: `ui::mod`, `ui::accounts`
 
 ### `src/ui/widgets.rs` + `src/ui/widgets/quota.rs` (Role: tui/presentation, Lines: 339 + 164)
-- **Responsibility**: Pure deterministic layout math, circular glyph quota progress meter formatting (omits the Claude block/divider when the account plan has no Claude quota), styling constants, and unit testable widget logic.
+- **Responsibility**: Pure deterministic layout math, circular glyph quota progress meter formatting (omits the Claude block/divider when the account plan has no Claude quota, and omits the 5h window when weekly quota is 0%), styling constants, and unit testable widget logic.
 - **Consumers**: `ui::accounts`, `ui::sessions`, `account::mod`
 
 ## 4. Execution Lifecycle Trace
@@ -245,6 +245,7 @@ cargo fmt --check
 ```
 
 ## 6. Recent Iteration Changes
+- **2026-12-22**: Hide the 5h quota window when weekly quota reaches `0%` (`v0.0.15`). `append_model_quota_spans()` and `format_model_badge()` now render only `W: 0%` for blocked models, and `is_exhausted()` treats a zero weekly bucket as exhausted even when the 5h bucket still has capacity.
 - **2026-12-22**: Hide Claude quota when not included in the account plan (`v0.0.14`). `fetch_quota_live()` now consults `fetchAvailableModels` and clears Claude quota fields when every Claude model is marked `disabled: true` (e.g. `Paid plan` / `Claude Opus 5.5`, `Claude Sonnet 5.5`). `format_quota_cell_line()` and `display_badge()` omit Claude entirely unless quota data exists; `plan_checked` invalidates legacy caches; quota parsing extracted to `src/quota/parse.rs`.
 - **2026-12-16**: Added `agym update` (`-y`/`--yes`) CLI self-updater and 24-hour background TUI update check (`src/update.rs`, `src/ui/accounts/update_modal.rs`) with `Yes` / `No` / `Ignore (Forever)` popup persisted in `~/.gemini-accounts/.update_state.json`. Also fixed all accounts appearing as `INACTIVE` / `Active: None` when the 5-minute quota cache is fresh (`v0.0.13`): `list_account_infos_cached()` now detects active status offline via `current_active_email_offline()` + `id_token_email` metadata, `AccountsApp::new()` triggers fallback refresh if a keyring token is present without a matched active profile, and `sessions/confirm.rs` reads `cached_quota_for_account()` directly. Added CI `fmt`/`clippy`/`test` gates to `.github/workflows/release.yml`.
 - **2026-10-05**: Fixed cross-account "Copy & continue" so `agy` actually resumes the imported conversation. Root cause: the cloned `conversation_summaries.raw_summary` protobuf still embedded the source CID, so `agy` followed it into a non-existent conversation and opened an empty shell. `import_conversation` now rewrites three identities to the new CID: `trajectory_meta.cascade_id`, `raw_summary` embedded bytes, and the `jetbox_summaries_proto.pb` record. Verified end-to-end against foreign `ptandel755` conversations (312-step and 33-step), both loading full history.
