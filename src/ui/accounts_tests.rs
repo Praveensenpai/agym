@@ -24,6 +24,7 @@ fn fresh_account(email: &str, is_active: bool) -> AccountInfo {
             top_model_percent: None,
             fetched_at: now,
             is_fresh: false,
+            plan_checked: true,
         }),
         file_path: PathBuf::from(format!("{email}.json")),
     }

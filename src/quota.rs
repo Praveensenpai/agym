@@ -8,6 +8,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+mod parse;
+use parse::{apply_plan_availability, parse_available_models, parse_quota_summary};
+
 fn get_oauth_creds() -> (String, String) {
     let cid_enc: &[u8] = &[
         100, 101, 98, 100, 101, 101, 99, 101, 99, 101, 96, 108, 100, 120, 33, 56, 61, 38, 38, 60,
@@ -59,45 +62,58 @@ pub struct AccountQuotaInfo {
     pub fetched_at: u64,
     #[serde(skip)]
     pub is_fresh: bool,
+    #[serde(default)]
+    pub plan_checked: bool,
 }
 
 impl AccountQuotaInfo {
     pub fn display_badge(&self) -> String {
-        let has_week = self.gemini_week_percent.is_some() || self.claude_week_percent.is_some();
-        if has_week {
-            let g = match (
+        let parts: Vec<String> = [
+            format_model_badge(
+                "Gemini",
                 self.gemini_week_percent,
-                self.gemini_window_percent.or(self.gemini_percent),
-            ) {
-                (Some(w), Some(h)) => format!("Gemini: {w}%(W) {h}%(5h)"),
-                (Some(w), None) => format!("Gemini: {w}%(W)"),
-                (None, Some(h)) => format!("Gemini: {h}%"),
-                (None, None) => "Gemini: —".to_string(),
-            };
-            let c = match (
-                self.claude_week_percent,
-                self.claude_window_percent.or(self.claude_percent),
-            ) {
-                (Some(w), Some(h)) => format!("Claude: {w}%(W) {h}%(5h)"),
-                (Some(w), None) => format!("Claude: {w}%(W)"),
-                (None, Some(h)) => format!("Claude: {h}%"),
-                (None, None) => "Claude: —".to_string(),
-            };
-            return format!("[{g} | {c}]");
-        }
-
-        match (self.gemini_percent, self.claude_percent) {
-            (Some(gem), Some(cld)) => format!("[Gemini: {}% | Claude: {}%]", gem, cld),
-            (Some(gem), None) => format!("[Gemini: {}%]", gem),
-            (None, Some(cld)) => format!("[Claude: {}%]", cld),
-            _ => match (&self.top_model_name, self.top_model_percent) {
-                (Some(name), Some(pct)) => format!("[{} {}% left]", name, pct),
-                _ => "[quota unavailable]".to_string(),
+                self.gemini_window_percent,
+                self.gemini_percent,
+            ),
+            if self.has_claude_quota() {
+                format_model_badge(
+                    "Claude",
+                    self.claude_week_percent,
+                    self.claude_window_percent,
+                    self.claude_percent,
+                )
+            } else {
+                None
             },
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        if !parts.is_empty() {
+            return format!("[{}]", parts.join(" | "));
+        }
+        match (&self.top_model_name, self.top_model_percent) {
+            (Some(name), Some(pct)) => format!("[{} {}% left]", name, pct),
+            _ => "[quota unavailable]".to_string(),
         }
     }
 
+    pub fn has_claude_quota(&self) -> bool {
+        self.claude_week_percent.is_some()
+            || self.claude_window_percent.is_some()
+            || self.claude_percent.is_some()
+    }
+
+    pub fn is_exhausted(&self) -> bool {
+        let gemini_zero = self.gemini_percent == Some(0);
+        let claude_zero = !self.has_claude_quota() || self.claude_percent == Some(0);
+        gemini_zero && claude_zero
+    }
+
     pub fn is_expired(&self) -> bool {
+        if !self.plan_checked {
+            return true;
+        }
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -114,6 +130,20 @@ impl AccountQuotaInfo {
             }
             None => "unknown time".to_string(),
         }
+    }
+}
+
+fn format_model_badge(
+    label: &str,
+    week: Option<u32>,
+    window: Option<u32>,
+    percent: Option<u32>,
+) -> Option<String> {
+    match (week, window.or(percent)) {
+        (Some(w), Some(h)) => Some(format!("{label}: {w}%(W) {h}%(5h)")),
+        (Some(w), None) => Some(format!("{label}: {w}%(W)")),
+        (None, Some(h)) => Some(format!("{label}: {h}%")),
+        (None, None) => None,
     }
 }
 
@@ -234,161 +264,77 @@ fn try_refresh_token(
     Some(new_access.to_string())
 }
 
-fn parse_quota_summary(val: &Value, now: u64) -> Option<AccountQuotaInfo> {
-    let groups = val.get("groups")?.as_array()?;
-    let mut info = AccountQuotaInfo {
-        plan_type: Some("Pro".to_string()),
-        gemini_week_percent: None,
-        gemini_window_percent: None,
-        gemini_percent: None,
-        claude_week_percent: None,
-        claude_window_percent: None,
-        claude_percent: None,
-        top_model_name: Some("Gemini".to_string()),
-        top_model_percent: None,
-        fetched_at: now,
-        is_fresh: true,
-    };
-    for g in groups {
-        let dname = g
-            .get("displayName")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .to_lowercase();
-        let is_gemini = dname.contains("gemini");
-        let is_claude = dname.contains("claude") || dname.contains("gpt") || dname.contains("3p");
-        let buckets = g.get("buckets").and_then(|b| b.as_array());
-        for b in buckets.into_iter().flatten() {
-            let window = b.get("window").and_then(|w| w.as_str()).unwrap_or_default();
-            let frac = b
-                .get("remainingFraction")
-                .and_then(|f| f.as_f64())
-                .unwrap_or(0.0)
-                .clamp(0.0, 1.0);
-            let pct = (frac * 100.0).round() as u32;
-            if is_gemini {
-                if window == "weekly" {
-                    info.gemini_week_percent = Some(pct);
-                } else {
-                    info.gemini_window_percent = Some(pct);
-                    info.gemini_percent = Some(pct);
-                    info.top_model_percent = Some(pct);
-                }
-            } else if is_claude {
-                if window == "weekly" {
-                    info.claude_week_percent = Some(pct);
-                } else {
-                    info.claude_window_percent = Some(pct);
-                    info.claude_percent = Some(pct);
-                }
-            }
-        }
-    }
-    Some(info)
+struct ApiSession<'a> {
+    client: &'a Client,
+    acc_path: &'a Path,
+    tok_json: Value,
+    access_tok: String,
+    refresh_tok: Option<String>,
 }
 
-fn parse_available_models(
-    val: &Value,
-    plan_type: Option<String>,
-    now: u64,
-) -> Result<AccountQuotaInfo> {
-    let models = val
-        .get("models")
-        .and_then(|m| m.as_object())
-        .ok_or_else(|| anyhow!("No models in response"))?;
-    let mut gemini_percent: Option<u32> = None;
-    let gem_keys = ["gemini-2.5-pro", "gemini-3.1-pro-high", "gemini-3-flash"];
-    for key in gem_keys {
-        if let Some(m) = models.get(key) {
-            if let Some(f) = m
-                .pointer("/quotaInfo/remainingFraction")
-                .and_then(|v| v.as_f64())
-            {
-                gemini_percent = Some((f.clamp(0.0, 1.0) * 100.0).round() as u32);
-                break;
+impl<'a> ApiSession<'a> {
+    fn new(client: &'a Client, acc_path: &'a Path) -> Result<Self> {
+        let (tok_json, access_tok, refresh_tok) = read_token_data(acc_path)?;
+        Ok(Self {
+            client,
+            acc_path,
+            tok_json,
+            access_tok,
+            refresh_tok,
+        })
+    }
+
+    fn post_json(&mut self, url: &str) -> Result<Value> {
+        let mut resp = self.send(url)?;
+        if resp.status().as_u16() == 401 {
+            if let Some(ref_tok) = self.refresh_tok.clone() {
+                if let Some(new_tok) =
+                    try_refresh_token(self.client, &ref_tok, self.acc_path, &mut self.tok_json)
+                {
+                    self.access_tok = new_tok;
+                    resp = self.send(url)?;
+                }
             }
         }
+        Ok(resp.json()?)
     }
-    let mut claude_percent: Option<u32> = None;
-    let cld_keys = ["claude-sonnet-4-6", "claude-opus-4-6-thinking"];
-    for key in cld_keys {
-        if let Some(m) = models.get(key) {
-            if let Some(f) = m
-                .pointer("/quotaInfo/remainingFraction")
-                .and_then(|v| v.as_f64())
-            {
-                claude_percent = Some((f.clamp(0.0, 1.0) * 100.0).round() as u32);
-                break;
-            }
-        }
+
+    fn send(&self, url: &str) -> Result<reqwest::blocking::Response> {
+        Ok(self
+            .client
+            .post(url)
+            .header("Authorization", format!("Bearer {}", self.access_tok))
+            .header("Content-Type", "application/json")
+            .header("User-Agent", "Antigravity/1.0")
+            .json(&serde_json::json!({}))
+            .send()?)
     }
-    Ok(AccountQuotaInfo {
-        plan_type,
-        gemini_week_percent: None,
-        gemini_window_percent: gemini_percent,
-        gemini_percent,
-        claude_week_percent: None,
-        claude_window_percent: claude_percent,
-        claude_percent,
-        top_model_name: Some("Gemini".to_string()),
-        top_model_percent: gemini_percent,
-        fetched_at: now,
-        is_fresh: true,
-    })
 }
 
 fn fetch_quota_live(acc_path: &Path) -> Result<AccountQuotaInfo> {
-    let (mut tok_json, mut access_tok, refresh_tok) = read_token_data(acc_path)?;
     let client = Client::builder().timeout(Duration::from_secs(5)).build()?;
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
+    let mut session = ApiSession::new(&client, acc_path)?;
+    let summary_val = session.post_json(SUMMARY_URL).ok();
+    let models_val = session.post_json(MODELS_URL).ok();
 
-    let mut resp = client
-        .post(SUMMARY_URL)
-        .header("Authorization", format!("Bearer {access_tok}"))
-        .header("Content-Type", "application/json")
-        .header("User-Agent", "Antigravity/1.0")
-        .json(&serde_json::json!({}))
-        .send();
-
-    if resp.as_ref().map(|r| r.status().as_u16()).unwrap_or(0) == 401 {
-        if let Some(ref ref_tok) = refresh_tok {
-            if let Some(new_tok) = try_refresh_token(&client, ref_tok, acc_path, &mut tok_json) {
-                access_tok = new_tok;
-                resp = client
-                    .post(SUMMARY_URL)
-                    .header("Authorization", format!("Bearer {access_tok}"))
-                    .header("Content-Type", "application/json")
-                    .header("User-Agent", "Antigravity/1.0")
-                    .json(&serde_json::json!({}))
-                    .send();
-            }
-        }
+    if let Some(info) = summary_val
+        .as_ref()
+        .and_then(|val| parse_quota_summary(val, now))
+    {
+        let mut info = info;
+        apply_plan_availability(&mut info, models_val.as_ref());
+        return Ok(info);
     }
 
-    if let Ok(r) = resp {
-        if r.status().is_success() {
-            if let Ok(summary_val) = r.json::<Value>() {
-                if let Some(info) = parse_quota_summary(&summary_val, now) {
-                    return Ok(info);
-                }
-            }
-        }
-    }
-
-    let models_resp = client
-        .post(MODELS_URL)
-        .header("Authorization", format!("Bearer {access_tok}"))
-        .header("Content-Type", "application/json")
-        .header("User-Agent", "Antigravity/1.0")
-        .json(&serde_json::json!({}))
-        .send()?;
-    let models_val: Value = models_resp.json()?;
-    let plan = tok_json
+    let models_val = models_val.ok_or_else(|| anyhow!("No quota data available"))?;
+    let plan = session
+        .tok_json
         .get("plan_type")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
+        .and_then(Value::as_str)
+        .map(ToString::to_string);
     parse_available_models(&models_val, plan, now)
 }

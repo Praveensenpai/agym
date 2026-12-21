@@ -2,7 +2,7 @@
 
 > **Instant multi-account switcher for Antigravity CLI (agy)**
 
-`agym` allows you to switch between multiple Antigravity accounts instantly without logging out, track real-time Gemini & Claude model quotas across all accounts, and jump directly into previous chat sessions.
+`agym` allows you to switch between multiple Antigravity accounts instantly without logging out, track real-time Gemini quotas (and Claude when included in your plan) across all accounts, and jump directly into previous chat sessions.
 
 ---
 
@@ -11,7 +11,7 @@
 <div align="center">
 
 ### ⚡ Interactive Account & Model Quota Dashboard
-*Live multi-window quota tracking (weekly & 5-hour rolling limits) for Gemini and Claude models with instant account switching.*
+*Live multi-window quota tracking (weekly & 5-hour rolling limits) with instant account switching.*
 
 ![Interactive TUI Dashboard](assets/agym_dashboard.png)
 
@@ -39,7 +39,7 @@
 * 🖥️ **Interactive Ratatui TUI Dashboard**: High-performance full-screen TUI dashboard.
 * 🚀 **Instant Account Switching**: Switch Antigravity accounts in <10ms without logging out.
 * 💬 **Embedded Session Explorer**: Press `[s]` or `[Tab]` inside the TUI dashboard to browse and jump directly into previous Antigravity sessions (`agy --conversation <CID>`).
-* 📊 **Dual Model Quota Display**: Tracks both Gemini and Claude model quota pools (`[Gemini: X% | Claude: Y%]`).
+* 📊 **Plan-Aware Quota Display**: Tracks Gemini and Claude model quota pools, and hides Claude entirely when your plan does not include Claude models (`[Gemini: X%]` or `[Gemini: X% | Claude: Y%]`).
 * ⚡ **Non-Blocking Background Refresh**: Press `[r]` inside TUI to fetch fresh live quota metrics asynchronously with 15s debouncing.
 * ➕ **Seamless New Session Flow**: Press `[n]` inside TUI to back up your active session and log into a new account.
 * 🗑️ **In-Menu Account Deletion**: Safely delete unused account profiles directly from the interactive TUI menu (`[d]`).

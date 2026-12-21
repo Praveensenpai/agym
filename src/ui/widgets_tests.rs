@@ -140,6 +140,7 @@ fn test_format_helpers() {
         top_model_percent: None,
         fetched_at: 0,
         is_fresh: false,
+        plan_checked: true,
     };
     assert_eq!(
         format_quota_badge(Some(&quota)),
@@ -158,6 +159,7 @@ fn test_format_helpers() {
         top_model_percent: Some(49),
         fetched_at: 0,
         is_fresh: false,
+        plan_checked: true,
     };
     assert_eq!(
         format_quota_badge(Some(&quota_multi)),
@@ -201,6 +203,7 @@ fn test_format_quota_cell_line() {
         top_model_percent: Some(49),
         fetched_at: 0,
         is_fresh: false,
+        plan_checked: true,
     };
     let line = format_quota_cell_line(Some(&quota_multi), false);
     let full_text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
@@ -224,6 +227,7 @@ fn test_format_quota_cell_line() {
         top_model_percent: None,
         fetched_at: 0,
         is_fresh: false,
+        plan_checked: true,
     };
     let line_5h = format_quota_cell_line(Some(&quota_5h), false);
     let full_text_5h: String = line_5h.spans.iter().map(|s| s.content.as_ref()).collect();
@@ -236,6 +240,42 @@ fn test_format_quota_cell_line() {
 
     let selected_line = format_quota_cell_line(Some(&quota_multi), true);
     assert!(!selected_line.spans.is_empty());
+}
+
+#[test]
+fn test_claude_hidden_when_not_in_plan() {
+    let gemini_only = AccountQuotaInfo {
+        plan_type: Some("Pro".to_string()),
+        gemini_week_percent: Some(2),
+        gemini_window_percent: Some(12),
+        gemini_percent: Some(12),
+        claude_week_percent: None,
+        claude_window_percent: None,
+        claude_percent: None,
+        top_model_name: Some("Gemini".to_string()),
+        top_model_percent: Some(12),
+        fetched_at: 0,
+        is_fresh: false,
+        plan_checked: true,
+    };
+    assert_eq!(
+        format_quota_badge(Some(&gemini_only)),
+        "[Gemini: 2%(W) 12%(5h)]"
+    );
+    let line = format_quota_cell_line(Some(&gemini_only), false);
+    let full_text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+    assert!(full_text.contains("Gemini"));
+    assert!(full_text.contains("W: ○   2%"));
+    assert!(full_text.contains("5h: ○  12%"));
+    assert!(!full_text.contains("Claude"));
+    assert!(!full_text.contains('│'));
+    assert!(!gemini_only.is_exhausted());
+
+    let exhausted = AccountQuotaInfo {
+        gemini_percent: Some(0),
+        ..gemini_only
+    };
+    assert!(exhausted.is_exhausted());
 }
 
 #[test]

@@ -52,6 +52,7 @@ fn test_account_priority_sorting() {
                 top_model_percent: None,
                 fetched_at: 0,
                 is_fresh: false,
+                plan_checked: true,
             }),
             file_path: PathBuf::new(),
         },
@@ -70,6 +71,7 @@ fn test_account_priority_sorting() {
                 top_model_percent: None,
                 fetched_at: 0,
                 is_fresh: false,
+                plan_checked: true,
             }),
             file_path: PathBuf::new(),
         },
@@ -105,6 +107,7 @@ fn sample_quota(gemini_pct: u32, fetched_at: u64) -> AccountQuotaInfo {
         top_model_percent: Some(gemini_pct),
         fetched_at,
         is_fresh: false,
+        plan_checked: true,
     }
 }
 

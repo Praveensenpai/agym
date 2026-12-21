@@ -27,39 +27,64 @@ pub mod quota {
         pub top_model_percent: Option<u32>,
         pub fetched_at: u64,
         pub is_fresh: bool,
+        pub plan_checked: bool,
     }
 
     impl AccountQuotaInfo {
         pub fn display_badge(&self) -> String {
-            let has_week = self.gemini_week_percent.is_some() || self.claude_week_percent.is_some();
-            if has_week {
-                let g = match (
+            fn model_badge(
+                label: &str,
+                week: Option<u32>,
+                window: Option<u32>,
+                pct: Option<u32>,
+            ) -> Option<String> {
+                match (week, window.or(pct)) {
+                    (Some(w), Some(h)) => Some(format!("{label}: {w}%(W) {h}%(5h)")),
+                    (Some(w), None) => Some(format!("{label}: {w}%(W)")),
+                    (None, Some(h)) => Some(format!("{label}: {h}%")),
+                    (None, None) => None,
+                }
+            }
+            let parts: Vec<String> = [
+                model_badge(
+                    "Gemini",
                     self.gemini_week_percent,
-                    self.gemini_window_percent.or(self.gemini_percent),
-                ) {
-                    (Some(w), Some(h)) => format!("Gemini: {w}%(W) {h}%(5h)"),
-                    (Some(w), None) => format!("Gemini: {w}%(W)"),
-                    (None, Some(h)) => format!("Gemini: {h}%"),
-                    (None, None) => "Gemini: —".to_string(),
-                };
-                let c = match (
-                    self.claude_week_percent,
-                    self.claude_window_percent.or(self.claude_percent),
-                ) {
-                    (Some(w), Some(h)) => format!("Claude: {w}%(W) {h}%(5h)"),
-                    (Some(w), None) => format!("Claude: {w}%(W)"),
-                    (None, Some(h)) => format!("Claude: {h}%"),
-                    (None, None) => "Claude: —".to_string(),
-                };
-                return format!("[{g} | {c}]");
+                    self.gemini_window_percent,
+                    self.gemini_percent,
+                ),
+                if self.has_claude_quota() {
+                    model_badge(
+                        "Claude",
+                        self.claude_week_percent,
+                        self.claude_window_percent,
+                        self.claude_percent,
+                    )
+                } else {
+                    None
+                },
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            if !parts.is_empty() {
+                return format!("[{}]", parts.join(" | "));
             }
+            match (&self.top_model_name, self.top_model_percent) {
+                (Some(name), Some(pct)) => format!("[{name} {pct}% left]"),
+                _ => "[quota unavailable]".to_string(),
+            }
+        }
 
-            match (self.gemini_percent, self.claude_percent) {
-                (Some(g), Some(c)) => format!("[Gemini: {g}% | Claude: {c}%]"),
-                (Some(g), None) => format!("[Gemini: {g}%]"),
-                (None, Some(c)) => format!("[Claude: {c}%]"),
-                _ => "[quota active]".to_string(),
-            }
+        pub fn has_claude_quota(&self) -> bool {
+            self.claude_week_percent.is_some()
+                || self.claude_window_percent.is_some()
+                || self.claude_percent.is_some()
+        }
+
+        pub fn is_exhausted(&self) -> bool {
+            let gemini_zero = self.gemini_percent == Some(0);
+            let claude_zero = !self.has_claude_quota() || self.claude_percent == Some(0);
+            gemini_zero && claude_zero
         }
     }
 }
@@ -559,6 +584,7 @@ fn test_adv_presentation_formatting_bounds() {
         top_model_percent: Some(90),
         fetched_at: 1700000000,
         is_fresh: true,
+        plan_checked: true,
     };
     assert_eq!(
         format_quota_badge(Some(&quota_full)),

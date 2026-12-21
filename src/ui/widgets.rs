@@ -233,9 +233,7 @@ pub fn format_resume_prompt(
         Some(q) => format!("\nRemaining quota: {}", q.display_badge()),
         None => "\nRemaining quota: unavailable".to_string(),
     };
-    let exhausted = quota.is_some_and(|q| {
-        q.gemini_percent.unwrap_or(100) == 0 && q.claude_percent.unwrap_or(100) == 0
-    });
+    let exhausted = quota.is_some_and(AccountQuotaInfo::is_exhausted);
     let exhausted_line = if exhausted {
         "\n\n⚠ Warning: this account appears to have no quota left."
     } else {

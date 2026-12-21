@@ -130,25 +130,27 @@ pub fn format_quota_cell_line<'a>(quota: Option<&AccountQuotaInfo>, is_selected:
         },
     );
 
-    let gemini_width: usize = spans.iter().map(|s| s.content.chars().count()).sum();
-    if gemini_width < TARGET_MODEL_BLOCK_WIDTH {
-        spans.push(Span::raw(
-            " ".repeat(TARGET_MODEL_BLOCK_WIDTH - gemini_width),
-        ));
+    if q.has_claude_quota() {
+        let gemini_width: usize = spans.iter().map(|s| s.content.chars().count()).sum();
+        if gemini_width < TARGET_MODEL_BLOCK_WIDTH {
+            spans.push(Span::raw(
+                " ".repeat(TARGET_MODEL_BLOCK_WIDTH - gemini_width),
+            ));
+        }
+
+        spans.push(Span::styled("  │  ", dim_style));
+
+        append_model_quota_spans(
+            &mut spans,
+            ModelQuotaRenderConfig {
+                name: "Claude",
+                name_color: Color::Magenta,
+                is_selected,
+                week_pct: q.claude_week_percent,
+                win_pct: q.claude_window_percent.or(q.claude_percent),
+            },
+        );
     }
-
-    spans.push(Span::styled("  │  ", dim_style));
-
-    append_model_quota_spans(
-        &mut spans,
-        ModelQuotaRenderConfig {
-            name: "Claude",
-            name_color: Color::Magenta,
-            is_selected,
-            week_pct: q.claude_week_percent,
-            win_pct: q.claude_window_percent.or(q.claude_percent),
-        },
-    );
 
     Line::from(spans)
 }
