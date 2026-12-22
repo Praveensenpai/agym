@@ -130,6 +130,15 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn fetch_quota_cached (account_key : & str , auth_path : & Path , no_cache : bool ,) -> Result < AccountQuotaInfo >
   ```
 
+### `src/session/cache.rs` (Role: general, Lines: 67)
+- **Responsibility**: Core general logic in src/session/cache.rs
+- **Imports**: use super :: SessionInfo , use std :: sync :: Arc , use std :: sync :: Mutex , use std :: time :: { Duration , Instant }
+- **Public Functions & Signatures**:
+  ```rust
+  fn load_cached_sessions () -> Option < Vec < SessionInfo > >
+  fn store_cached_sessions (sessions : Vec < SessionInfo >)
+  ```
+
 ### `src/session/import.rs` (Role: general, Lines: 382)
 - **Responsibility**: Core general logic in src/session/import.rs
 - **Imports**: use anyhow :: { Context , Result } , use rusqlite :: Connection , use std :: fs , use std :: path :: { Path , PathBuf }
@@ -146,7 +155,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn scan_sessions () -> Vec < SessionInfo >
   ```
 
-### `src/session.rs` (Role: general, Lines: 170)
+### `src/session.rs` (Role: general, Lines: 171)
 - **Responsibility**: Core general logic in src/session.rs
 - **Imports**: pub use import :: import_conversation , pub use scan :: scan_sessions
 - **Types & Enums**:
@@ -237,9 +246,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn layout_chunks (frame : & Frame , show_detail : bool) -> std :: rc :: Rc < [ratatui :: layout :: Rect] >
   ```
 
-### `src/ui/sessions.rs` (Role: tui, Lines: 374)
+### `src/ui/sessions.rs` (Role: tui, Lines: 396)
 - **Responsibility**: Core tui logic in src/ui/sessions.rs
-- **Imports**: use crate :: account :: { current_active_email , email_prefix , set_active_account } , use crate :: session :: { import_conversation , scan_sessions , SessionInfo } , use crate :: ui :: widgets :: { cycle_button_focus , filter_session_indices , next_index , prev_index , style_dimmed , style_warning , EVENT_POLL_TIMEOUT , HELP_SESSIONS_CONFIRM , HELP_SESSIONS_DEFAULT , HELP_SESSIONS_SCANNING , RESUME_BUTTON_COUNT , } , use crate :: ui :: { run_accounts_tui , TerminalGuard } , use anyhow :: { Context , Result } , use crossterm :: event :: { self , Event , KeyCode , KeyEvent , KeyModifiers } , use ratatui :: { widgets :: { Block , Borders , Paragraph , TableState } , Frame , } , use std :: sync :: mpsc :: { channel , Receiver , TryRecvError }
+- **Imports**: use crate :: account :: { current_active_email , email_prefix , set_active_account } , use crate :: session :: cache :: { load_cached_sessions , store_cached_sessions } , use crate :: session :: { import_conversation , scan_sessions , SessionInfo } , use crate :: ui :: widgets :: { cycle_button_focus , filter_session_indices , next_index , prev_index , style_dimmed , style_warning , EVENT_POLL_TIMEOUT , HELP_SESSIONS_CONFIRM , HELP_SESSIONS_DEFAULT , HELP_SESSIONS_SCANNING , RESUME_BUTTON_COUNT , } , use crate :: ui :: { run_accounts_tui , TerminalGuard } , use anyhow :: { Context , Result } , use crossterm :: event :: { self , Event , KeyCode , KeyEvent , KeyModifiers } , use ratatui :: { widgets :: { Block , Borders , Paragraph , TableState } , Frame , } , use std :: sync :: mpsc :: { channel , Receiver , TryRecvError }
 - **Types & Enums**:
   ```rust
   pub enum SessionsOutcome

@@ -7,6 +7,7 @@ mod confirm;
 mod table;
 
 use crate::account::{current_active_email, email_prefix, set_active_account};
+use crate::session::cache::{load_cached_sessions, store_cached_sessions};
 use crate::session::{import_conversation, scan_sessions, SessionInfo};
 use crate::ui::widgets::{
     cycle_button_focus, filter_session_indices, next_index, prev_index, style_dimmed,
@@ -67,8 +68,28 @@ pub struct SessionsApp {
 }
 
 impl SessionsApp {
-    /// Initializes table state and starts scanning transcripts in the background.
+    /// Initializes table state, loads cached sessions when fresh, and otherwise
+    /// starts scanning transcripts in the background.
     pub fn new() -> Self {
+        if let Some(sessions) = load_cached_sessions() {
+            let (tx, rx) = channel();
+            drop(tx);
+            let mut app = Self {
+                sessions,
+                is_scanning: false,
+                scan_rx: rx,
+                state: TableState::default(),
+                filter: String::new(),
+                searching: false,
+                show_detail: false,
+                pending_switch: None,
+            };
+            if app.state.selected().is_none() && !app.sessions.is_empty() {
+                app.state.select(Some(0));
+            }
+            return app;
+        }
+
         let (tx, rx) = channel();
         std::thread::spawn(move || {
             let _ = tx.send(scan_sessions());
@@ -93,6 +114,7 @@ impl SessionsApp {
         }
         match self.scan_rx.try_recv() {
             Ok(sessions) => {
+                store_cached_sessions(sessions.clone());
                 self.sessions = sessions;
                 self.is_scanning = false;
                 if self.state.selected().is_none() && !self.sessions.is_empty() {

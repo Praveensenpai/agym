@@ -1,5 +1,6 @@
 //! Session discovery, transcript cleaning, and cross-account conversation import.
 
+pub mod cache;
 mod import;
 mod scan;
 
