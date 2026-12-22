@@ -213,7 +213,7 @@ fn insert_group_sessions(
         let Some(session) = build_session(path, group, &parsed, &datetime) else {
             continue;
         };
-        let key = format!("{}/{}", session.account, session.cid);
+        let key = session.cid.clone();
         let is_newer = session_map
             .get(&key)
             .is_none_or(|existing| session.timestamp > existing.timestamp);
