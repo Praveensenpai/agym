@@ -648,6 +648,7 @@ fn test_adv_presentation_formatting_bounds() {
     assert!(!HELP_ACCOUNTS_REFRESHING.is_empty());
     assert!(!HELP_ACCOUNTS_ALREADY_RUNNING.is_empty());
     assert!(!HELP_SESSIONS_DEFAULT.is_empty());
+    assert!(!HELP_SESSIONS_SCANNING.is_empty());
     assert_eq!(TITLE_SESSION_DETAIL, " 🔍 Session Detail Preview ");
     assert!(!HELP_SESSIONS_CONFIRM.is_empty());
     assert!(!HELP_ACCOUNTS_UPDATE.is_empty());

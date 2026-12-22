@@ -36,6 +36,9 @@ pub const HELP_ACCOUNTS_ALREADY_RUNNING: &str = " ⏳ Refresh is already running
 /// Default shortcuts help text for the Session Explorer view.
 pub const HELP_SESSIONS_DEFAULT: &str =
     " [Enter] Resume | [Space/v] Toggle Preview | [a] Accounts | [/] Filter | [q] Quit";
+/// Help text shown while the transcript scan is still running in the background.
+pub const HELP_SESSIONS_SCANNING: &str =
+    " Scanning saved sessions in background... | [a] Accounts | [q] Quit";
 /// Help text shown while the switch-account confirmation overlay is active.
 pub const HELP_SESSIONS_CONFIRM: &str =
     " [←/→ or Tab] Select | [Enter] Confirm | [s] Switch | [c] Copy | [Esc] Cancel";

@@ -24,11 +24,7 @@ pub fn render_table(
         .block(Block::default().borders(Borders::ALL));
     frame.render_widget(header, chunks[0]);
 
-    let rows: Vec<Row> = filtered_indices
-        .iter()
-        .filter_map(|&idx| app.sessions.get(idx))
-        .map(row_for)
-        .collect();
+    let rows = build_rows(app, filtered_indices);
 
     let table = Table::new(
         rows,
@@ -56,6 +52,33 @@ pub fn render_table(
     .row_highlight_style(style_selected());
 
     frame.render_stateful_widget(table, chunks[1], &mut app.state);
+}
+
+/// Builds session rows, or a single status row while scanning or empty.
+fn build_rows(app: &SessionsApp, filtered_indices: &[usize]) -> Vec<Row<'static>> {
+    if filtered_indices.is_empty() {
+        let message = if app.is_scanning {
+            "Scanning sessions..."
+        } else if app.sessions.is_empty() {
+            "No sessions found."
+        } else {
+            "No sessions match the current filter."
+        };
+        return vec![Row::new(vec![
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            String::new(),
+            message.to_string(),
+        ])];
+    }
+
+    filtered_indices
+        .iter()
+        .filter_map(|&idx| app.sessions.get(idx))
+        .map(row_for)
+        .collect()
 }
 
 /// Builds a table row for a single session.

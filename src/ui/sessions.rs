@@ -10,7 +10,8 @@ use crate::account::{current_active_email, email_prefix, set_active_account};
 use crate::session::{import_conversation, scan_sessions, SessionInfo};
 use crate::ui::widgets::{
     cycle_button_focus, filter_session_indices, next_index, prev_index, style_dimmed,
-    EVENT_POLL_TIMEOUT, HELP_SESSIONS_CONFIRM, HELP_SESSIONS_DEFAULT, RESUME_BUTTON_COUNT,
+    style_warning, EVENT_POLL_TIMEOUT, HELP_SESSIONS_CONFIRM, HELP_SESSIONS_DEFAULT,
+    HELP_SESSIONS_SCANNING, RESUME_BUTTON_COUNT,
 };
 use crate::ui::{run_accounts_tui, TerminalGuard};
 use anyhow::{Context, Result};
@@ -19,6 +20,7 @@ use ratatui::{
     widgets::{Block, Borders, Paragraph, TableState},
     Frame,
 };
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
 /// Action to execute after exiting the Sessions TUI event loop.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +50,10 @@ pub struct ConfirmState {
 pub struct SessionsApp {
     /// List of scanned session transcripts.
     pub sessions: Vec<SessionInfo>,
+    /// Whether the background transcript scan is still running.
+    pub is_scanning: bool,
+    /// Receiver for results delivered by the background transcript scan.
+    scan_rx: Receiver<Vec<SessionInfo>>,
     /// Selection state for the Ratatui Table widget.
     pub state: TableState,
     /// Search filter query string.
@@ -61,21 +67,42 @@ pub struct SessionsApp {
 }
 
 impl SessionsApp {
-    /// Scans session transcripts from disk and initializes table state.
+    /// Initializes table state and starts scanning transcripts in the background.
     pub fn new() -> Self {
-        let sessions = scan_sessions();
-        let mut state = TableState::default();
-        if !sessions.is_empty() {
-            state.select(Some(0));
-        }
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(scan_sessions());
+        });
 
         Self {
-            sessions,
-            state,
+            sessions: Vec::new(),
+            is_scanning: true,
+            scan_rx: rx,
+            state: TableState::default(),
             filter: String::new(),
             searching: false,
             show_detail: false,
             pending_switch: None,
+        }
+    }
+
+    /// Applies background scan results once the worker finishes.
+    pub fn poll_scan(&mut self) {
+        if !self.is_scanning {
+            return;
+        }
+        match self.scan_rx.try_recv() {
+            Ok(sessions) => {
+                self.sessions = sessions;
+                self.is_scanning = false;
+                if self.state.selected().is_none() && !self.sessions.is_empty() {
+                    self.state.select(Some(0));
+                }
+            }
+            Err(TryRecvError::Disconnected) => {
+                self.is_scanning = false;
+            }
+            Err(TryRecvError::Empty) => {}
         }
     }
 
@@ -241,12 +268,19 @@ impl SessionsApp {
                 " Search: {} (Press Enter to confirm, Esc to clear)",
                 self.filter
             )
+        } else if self.is_scanning {
+            HELP_SESSIONS_SCANNING.to_string()
         } else {
             HELP_SESSIONS_DEFAULT.to_string()
         };
 
+        let footer_style = if self.is_scanning && self.pending_switch.is_none() && !self.searching {
+            style_warning()
+        } else {
+            style_dimmed()
+        };
         let footer = Paragraph::new(status_text)
-            .style(style_dimmed())
+            .style(footer_style)
             .block(Block::default().borders(Borders::ALL));
         frame.render_widget(footer, chunks[footer_idx]);
 
@@ -273,18 +307,15 @@ pub fn run_sessions_tui() -> Result<()> {
     let mut app = SessionsApp::new();
 
     let outcome = loop {
+        app.poll_scan();
         let filtered_indices = filter_session_indices(&app.sessions, &app.filter);
 
         guard
             .terminal_mut()
             .draw(|f| app.render(f, &filtered_indices))?;
 
-        if event::poll(EVENT_POLL_TIMEOUT)? {
-            if let Event::Key(key) = event::read()? {
-                if let Some(outcome) = app.handle_key(key, &filtered_indices) {
-                    break outcome;
-                }
-            }
+        if let Some(outcome) = poll_outcome(&mut app, &filtered_indices)? {
+            break outcome;
         }
     };
 
@@ -298,19 +329,36 @@ pub fn run_sessions_tui() -> Result<()> {
             set_active_account(&account)?;
             launch_agy_conversation(&cid)
         }
-        SessionsOutcome::CopyAndResume { account, cid } => {
-            match import_conversation(&account, &cid) {
-                Ok(new_cid) => {
-                    println!("Copied conversation into active account as {new_cid}");
-                    launch_agy_conversation(&new_cid)
-                }
-                Err(e) => {
-                    eprintln!("Failed to copy conversation: {e}");
-                    Ok(())
-                }
-            }
+        SessionsOutcome::CopyAndResume { account, cid } => copy_and_resume(&account, &cid),
+    }
+}
+
+/// Copies a conversation into the active account and resumes the new copy.
+fn copy_and_resume(account: &str, cid: &str) -> Result<()> {
+    match import_conversation(account, cid) {
+        Ok(new_cid) => {
+            println!("Copied conversation into active account as {new_cid}");
+            launch_agy_conversation(&new_cid)
+        }
+        Err(e) => {
+            eprintln!("Failed to copy conversation: {e}");
+            Ok(())
         }
     }
+}
+
+/// Polls one terminal event and forwards key presses into the Sessions state machine.
+fn poll_outcome(
+    app: &mut SessionsApp,
+    filtered_indices: &[usize],
+) -> Result<Option<SessionsOutcome>> {
+    if !event::poll(EVENT_POLL_TIMEOUT)? {
+        return Ok(None);
+    }
+    let Event::Key(key) = event::read()? else {
+        return Ok(None);
+    };
+    Ok(app.handle_key(key, filtered_indices))
 }
 
 /// Executes `agy --conversation <cid>` in the restored terminal.
