@@ -53,6 +53,10 @@ fn test_account_priority_sorting() {
                 fetched_at: 0,
                 is_fresh: false,
                 plan_checked: true,
+                gemini_week_reset: None,
+                gemini_5h_reset: None,
+                claude_week_reset: None,
+                claude_5h_reset: None,
             }),
             file_path: PathBuf::new(),
         },
@@ -72,6 +76,10 @@ fn test_account_priority_sorting() {
                 fetched_at: 0,
                 is_fresh: false,
                 plan_checked: true,
+                gemini_week_reset: None,
+                gemini_5h_reset: None,
+                claude_week_reset: None,
+                claude_5h_reset: None,
             }),
             file_path: PathBuf::new(),
         },
@@ -108,6 +116,10 @@ fn sample_quota(gemini_pct: u32, fetched_at: u64) -> AccountQuotaInfo {
         fetched_at,
         is_fresh: false,
         plan_checked: true,
+        gemini_week_reset: None,
+        gemini_5h_reset: None,
+        claude_week_reset: None,
+        claude_5h_reset: None,
     }
 }
 

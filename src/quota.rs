@@ -64,9 +64,99 @@ pub struct AccountQuotaInfo {
     pub is_fresh: bool,
     #[serde(default)]
     pub plan_checked: bool,
+    #[serde(default)]
+    pub gemini_week_reset: Option<String>,
+    #[serde(default)]
+    pub gemini_5h_reset: Option<String>,
+    #[serde(default)]
+    pub claude_week_reset: Option<String>,
+    #[serde(default)]
+    pub claude_5h_reset: Option<String>,
+}
+
+/// Formats a reset ISO timestamp as a compact countdown (e.g. "4d 19h", "4h 20m", "12m", "<1m").
+pub fn format_reset_countdown(reset_iso: &str) -> String {
+    let Ok(dt) = chrono::DateTime::parse_from_rfc3339(reset_iso) else {
+        return String::new();
+    };
+    let now = chrono::Utc::now();
+    let target = dt.with_timezone(&chrono::Utc);
+    let dur = target.signed_duration_since(now);
+    let total_minutes = dur.num_minutes();
+    if total_minutes <= 0 {
+        return "<1m".to_string();
+    }
+    let days = total_minutes / (24 * 60);
+    let hours = (total_minutes % (24 * 60)) / 60;
+    let minutes = total_minutes % 60;
+    if days > 0 {
+        format!("{days}d {hours}h")
+    } else if hours > 0 {
+        format!("{hours}h {minutes}m")
+    } else {
+        format!("{minutes}m")
+    }
 }
 
 impl AccountQuotaInfo {
+    /// Returns the next reset countdown for Gemini quota.
+    /// If weekly is 0%, shows weekly reset; otherwise shows 5h reset.
+    pub fn gemini_reset_countdown(&self) -> Option<String> {
+        let reset = if self.gemini_week_percent == Some(0) {
+            self.gemini_week_reset.as_deref()
+        } else {
+            self.gemini_5h_reset
+                .as_deref()
+                .or(self.gemini_week_reset.as_deref())
+        }?;
+        let s = format_reset_countdown(reset);
+        if s.is_empty() {
+            None
+        } else {
+            Some(s)
+        }
+    }
+
+    /// Returns the next reset countdown for Claude quota.
+    /// If weekly is 0%, shows weekly reset; otherwise shows 5h reset.
+    pub fn claude_reset_countdown(&self) -> Option<String> {
+        let reset = if self.claude_week_percent == Some(0) {
+            self.claude_week_reset.as_deref()
+        } else {
+            self.claude_5h_reset
+                .as_deref()
+                .or(self.claude_week_reset.as_deref())
+        }?;
+        let s = format_reset_countdown(reset);
+        if s.is_empty() {
+            None
+        } else {
+            Some(s)
+        }
+    }
+
+    /// Formats the next reset countdown display string for the accounts table.
+    /// Shows countdown only (e.g. "Gemini 4d 19h" or "Gemini 4h 20m · Claude 4h 05m").
+    pub fn format_next_reset(quota: Option<&AccountQuotaInfo>) -> String {
+        let Some(q) = quota else {
+            return String::new();
+        };
+        let mut parts = Vec::new();
+        if let Some(gc) = q.gemini_reset_countdown() {
+            parts.push(format!("Gemini {gc}"));
+        }
+        if q.has_claude_quota() {
+            if let Some(cc) = q.claude_reset_countdown() {
+                parts.push(format!("Claude {cc}"));
+            }
+        }
+        if parts.is_empty() {
+            "--".to_string()
+        } else {
+            parts.join(" · ")
+        }
+    }
+
     pub fn display_badge(&self) -> String {
         let parts: Vec<String> = [
             format_model_badge(

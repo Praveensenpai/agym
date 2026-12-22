@@ -25,6 +25,10 @@ fn fresh_account(email: &str, is_active: bool) -> AccountInfo {
             fetched_at: now,
             is_fresh: false,
             plan_checked: true,
+            gemini_week_reset: None,
+            gemini_5h_reset: None,
+            claude_week_reset: None,
+            claude_5h_reset: None,
         }),
         file_path: PathBuf::from(format!("{email}.json")),
     }

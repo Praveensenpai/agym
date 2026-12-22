@@ -50,10 +50,19 @@ pub fn render_accounts_layout(
         [
             Constraint::Length(12),
             Constraint::Length(28),
-            Constraint::Min(58),
+            Constraint::Min(42),
+            Constraint::Min(24),
         ],
     )
-    .header(Row::new(vec!["Status", "Account Email", "Quota Metrics"]).style(style_header()))
+    .header(
+        Row::new(vec![
+            "Status",
+            "Account Email",
+            "Quota Metrics",
+            "Next Refresh",
+        ])
+        .style(style_header()),
+    )
     .block(Block::default().borders(Borders::ALL))
     .row_highlight_style(style_selected());
     frame.render_stateful_widget(table, chunks[1], &mut app.state);
@@ -71,6 +80,7 @@ fn build_account_rows<'a>(app: &AccountsApp, filtered_indices: &[usize]) -> Vec<
             Cell::from(""),
             Cell::from("⏳ Loading accounts…"),
             Cell::from("Please wait"),
+            Cell::from(""),
         ])];
     }
 
@@ -83,7 +93,10 @@ fn build_account_rows<'a>(app: &AccountsApp, filtered_indices: &[usize]) -> Vec<
             let status_cell = Cell::from(account_status_label(acc.is_active));
             let email_cell = Cell::from(acc.email.clone());
             let quota_cell = Cell::from(format_quota_cell_line(acc.quota.as_ref(), is_selected));
-            Row::new(vec![status_cell, email_cell, quota_cell])
+            let reset_cell = Cell::from(crate::quota::AccountQuotaInfo::format_next_reset(
+                acc.quota.as_ref(),
+            ));
+            Row::new(vec![status_cell, email_cell, quota_cell, reset_cell])
         })
         .collect()
 }

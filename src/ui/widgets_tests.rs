@@ -141,6 +141,10 @@ fn test_format_helpers() {
         fetched_at: 0,
         is_fresh: false,
         plan_checked: true,
+        gemini_week_reset: None,
+        gemini_5h_reset: None,
+        claude_week_reset: None,
+        claude_5h_reset: None,
     };
     assert_eq!(
         format_quota_badge(Some(&quota)),
@@ -160,6 +164,10 @@ fn test_format_helpers() {
         fetched_at: 0,
         is_fresh: false,
         plan_checked: true,
+        gemini_week_reset: None,
+        gemini_5h_reset: None,
+        claude_week_reset: None,
+        claude_5h_reset: None,
     };
     assert_eq!(
         format_quota_badge(Some(&quota_multi)),
@@ -204,6 +212,10 @@ fn test_format_quota_cell_line() {
         fetched_at: 0,
         is_fresh: false,
         plan_checked: true,
+        gemini_week_reset: None,
+        gemini_5h_reset: None,
+        claude_week_reset: None,
+        claude_5h_reset: None,
     };
     let line = format_quota_cell_line(Some(&quota_multi), false);
     let full_text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
@@ -228,6 +240,10 @@ fn test_format_quota_cell_line() {
         fetched_at: 0,
         is_fresh: false,
         plan_checked: true,
+        gemini_week_reset: None,
+        gemini_5h_reset: None,
+        claude_week_reset: None,
+        claude_5h_reset: None,
     };
     let line_5h = format_quota_cell_line(Some(&quota_5h), false);
     let full_text_5h: String = line_5h.spans.iter().map(|s| s.content.as_ref()).collect();
@@ -257,6 +273,10 @@ fn test_claude_hidden_when_not_in_plan() {
         fetched_at: 0,
         is_fresh: false,
         plan_checked: true,
+        gemini_week_reset: None,
+        gemini_5h_reset: None,
+        claude_week_reset: None,
+        claude_5h_reset: None,
     };
     assert_eq!(
         format_quota_badge(Some(&gemini_only)),
@@ -293,6 +313,10 @@ fn test_weekly_zero_hides_five_hour_window() {
         fetched_at: 0,
         is_fresh: false,
         plan_checked: true,
+        gemini_week_reset: None,
+        gemini_5h_reset: None,
+        claude_week_reset: None,
+        claude_5h_reset: None,
     };
     assert_eq!(format_quota_badge(Some(&blocked)), "[Gemini: 0%(W)]");
     let line = format_quota_cell_line(Some(&blocked), false);

@@ -28,6 +28,10 @@ pub mod quota {
         pub fetched_at: u64,
         pub is_fresh: bool,
         pub plan_checked: bool,
+        pub gemini_week_reset: Option<String>,
+        pub gemini_5h_reset: Option<String>,
+        pub claude_week_reset: Option<String>,
+        pub claude_5h_reset: Option<String>,
     }
 
     impl AccountQuotaInfo {
@@ -588,6 +592,10 @@ fn test_adv_presentation_formatting_bounds() {
         fetched_at: 1700000000,
         is_fresh: true,
         plan_checked: true,
+        gemini_week_reset: None,
+        gemini_5h_reset: None,
+        claude_week_reset: None,
+        claude_5h_reset: None,
     };
     assert_eq!(
         format_quota_badge(Some(&quota_full)),

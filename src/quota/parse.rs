@@ -24,6 +24,10 @@ pub(super) fn parse_quota_summary(val: &Value, now: u64) -> Option<AccountQuotaI
         fetched_at: now,
         is_fresh: true,
         plan_checked: false,
+        gemini_week_reset: None,
+        gemini_5h_reset: None,
+        claude_week_reset: None,
+        claude_5h_reset: None,
     };
     for group in groups {
         let kind = group_kind(group);
@@ -59,6 +63,7 @@ fn apply_bucket(info: &mut AccountQuotaInfo, bucket: &Value, kind: &GroupKind) {
         .get("window")
         .and_then(Value::as_str)
         .unwrap_or_default();
+    let reset_time = bucket.get("resetTime").and_then(Value::as_str);
     let fraction = bucket
         .get("remainingFraction")
         .and_then(Value::as_f64)
@@ -66,29 +71,51 @@ fn apply_bucket(info: &mut AccountQuotaInfo, bucket: &Value, kind: &GroupKind) {
         .clamp(0.0, 1.0);
     let pct = (fraction * 100.0).round() as u32;
     if kind.gemini {
-        apply_gemini_bucket(info, window, pct);
+        apply_gemini_bucket(info, window, pct, reset_time);
     } else {
-        apply_claude_bucket(info, window, pct);
+        apply_claude_bucket(info, window, pct, reset_time);
     }
 }
 
-fn apply_gemini_bucket(info: &mut AccountQuotaInfo, window: &str, pct: u32) {
+fn apply_gemini_bucket(
+    info: &mut AccountQuotaInfo,
+    window: &str,
+    pct: u32,
+    reset_time: Option<&str>,
+) {
     if window == "weekly" {
         info.gemini_week_percent = Some(pct);
+        if let Some(rt) = reset_time {
+            info.gemini_week_reset = Some(rt.to_string());
+        }
         return;
     }
     info.gemini_window_percent = Some(pct);
     info.gemini_percent = Some(pct);
     info.top_model_percent = Some(pct);
+    if let Some(rt) = reset_time {
+        info.gemini_5h_reset = Some(rt.to_string());
+    }
 }
 
-fn apply_claude_bucket(info: &mut AccountQuotaInfo, window: &str, pct: u32) {
+fn apply_claude_bucket(
+    info: &mut AccountQuotaInfo,
+    window: &str,
+    pct: u32,
+    reset_time: Option<&str>,
+) {
     if window == "weekly" {
         info.claude_week_percent = Some(pct);
+        if let Some(rt) = reset_time {
+            info.claude_week_reset = Some(rt.to_string());
+        }
         return;
     }
     info.claude_window_percent = Some(pct);
     info.claude_percent = Some(pct);
+    if let Some(rt) = reset_time {
+        info.claude_5h_reset = Some(rt.to_string());
+    }
 }
 
 pub(super) fn parse_available_models(
@@ -121,6 +148,10 @@ pub(super) fn parse_available_models(
         fetched_at: now,
         is_fresh: true,
         plan_checked: true,
+        gemini_week_reset: None,
+        gemini_5h_reset: None,
+        claude_week_reset: None,
+        claude_5h_reset: None,
     })
 }
 
@@ -130,6 +161,8 @@ pub(super) fn apply_plan_availability(info: &mut AccountQuotaInfo, models_val: O
         info.claude_week_percent = None;
         info.claude_window_percent = None;
         info.claude_percent = None;
+        info.claude_week_reset = None;
+        info.claude_5h_reset = None;
     }
     info.plan_checked = true;
 }
@@ -301,6 +334,30 @@ mod tests {
         assert!(!info.has_claude_quota());
         assert!(info.plan_checked);
     }
+    #[test]
+    fn parses_reset_times_from_summary() {
+        let payload = json!({
+            "groups": [
+                {
+                    "displayName": "Gemini Models",
+                    "buckets": [
+                        {"window": "weekly", "remainingFraction": 0.0, "resetTime": "2026-12-27T19:07:09Z"},
+                        {"window": "5h", "remainingFraction": 1.0, "resetTime": "2026-12-22T23:13:46Z"}
+                    ]
+                }
+            ]
+        });
+        let info = parse_quota_summary(&payload, 123).expect("summary parses");
+        assert_eq!(
+            info.gemini_week_reset.as_deref(),
+            Some("2026-12-27T19:07:09Z")
+        );
+        assert_eq!(
+            info.gemini_5h_reset.as_deref(),
+            Some("2026-12-22T23:13:46Z")
+        );
+    }
+
     #[test]
     fn legacy_cache_entries_are_expired() {
         let legacy: AccountQuotaInfo = serde_json::from_value(serde_json::json!({
