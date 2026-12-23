@@ -99,55 +99,56 @@ pub fn format_reset_countdown(reset_iso: &str) -> String {
 }
 
 impl AccountQuotaInfo {
-    /// Returns the next reset countdown for Gemini quota.
-    /// If weekly is 0%, shows weekly reset; otherwise shows 5h reset.
-    pub fn gemini_reset_countdown(&self) -> Option<String> {
-        let reset = if self.gemini_week_percent == Some(0) {
-            self.gemini_week_reset.as_deref()
+    /// Returns the next reset countdown and its window label for Gemini quota.
+    /// If weekly is 0%, shows weekly reset ("W"); otherwise shows 5h reset ("5h").
+    pub fn gemini_reset_countdown(&self) -> Option<(String, &'static str)> {
+        let (reset, label) = if self.gemini_week_percent == Some(0) {
+            (self.gemini_week_reset.as_deref(), "W")
+        } else if let Some(five_h) = self.gemini_5h_reset.as_deref() {
+            (Some(five_h), "5h")
         } else {
-            self.gemini_5h_reset
-                .as_deref()
-                .or(self.gemini_week_reset.as_deref())
-        }?;
-        let s = format_reset_countdown(reset);
+            (self.gemini_week_reset.as_deref(), "W")
+        };
+        let s = format_reset_countdown(reset?);
         if s.is_empty() {
             None
         } else {
-            Some(s)
+            Some((s, label))
         }
     }
 
-    /// Returns the next reset countdown for Claude quota.
-    /// If weekly is 0%, shows weekly reset; otherwise shows 5h reset.
-    pub fn claude_reset_countdown(&self) -> Option<String> {
-        let reset = if self.claude_week_percent == Some(0) {
-            self.claude_week_reset.as_deref()
+    /// Returns the next reset countdown and its window label for Claude quota.
+    /// If weekly is 0%, shows weekly reset ("W"); otherwise shows 5h reset ("5h").
+    pub fn claude_reset_countdown(&self) -> Option<(String, &'static str)> {
+        let (reset, label) = if self.claude_week_percent == Some(0) {
+            (self.claude_week_reset.as_deref(), "W")
+        } else if let Some(five_h) = self.claude_5h_reset.as_deref() {
+            (Some(five_h), "5h")
         } else {
-            self.claude_5h_reset
-                .as_deref()
-                .or(self.claude_week_reset.as_deref())
-        }?;
-        let s = format_reset_countdown(reset);
+            (self.claude_week_reset.as_deref(), "W")
+        };
+        let s = format_reset_countdown(reset?);
         if s.is_empty() {
             None
         } else {
-            Some(s)
+            Some((s, label))
         }
     }
 
     /// Formats the next reset countdown display string for the accounts table.
-    /// Shows countdown only (e.g. "Gemini 4d 19h" or "Gemini 4h 20m · Claude 4h 05m").
+    /// Shows the window label and countdown (e.g. "Gemini W: 4d 19h",
+    /// "Gemini 5h: 4h 20m · Claude 5h: 4h 05m").
     pub fn format_next_reset(quota: Option<&AccountQuotaInfo>) -> String {
         let Some(q) = quota else {
             return String::new();
         };
         let mut parts = Vec::new();
-        if let Some(gc) = q.gemini_reset_countdown() {
-            parts.push(format!("Gemini {gc}"));
+        if let Some((gc, label)) = q.gemini_reset_countdown() {
+            parts.push(format!("Gemini {label}: {gc}"));
         }
         if q.has_claude_quota() {
-            if let Some(cc) = q.claude_reset_countdown() {
-                parts.push(format!("Claude {cc}"));
+            if let Some((cc, label)) = q.claude_reset_countdown() {
+                parts.push(format!("Claude {label}: {cc}"));
             }
         }
         if parts.is_empty() {
