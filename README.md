@@ -38,7 +38,7 @@
 
 * 🖥️ **Interactive Ratatui TUI Dashboard**: High-performance full-screen TUI dashboard.
 * 🚀 **Instant Account Switching**: Switch Antigravity accounts in <10ms without logging out.
-* 💬 **Embedded Session Explorer**: Press `[s]` or `[Tab]` inside the TUI dashboard to browse and jump directly into previous Antigravity sessions (`agy --conversation <CID>`). The page opens instantly, loads cached sessions within 30 seconds, and rescans in the background after the cache expires.
+* 💬 **Embedded Session Explorer**: Press `[s]` or `[Tab]` inside the TUI dashboard to browse and jump directly into previous Antigravity sessions (`agy --conversation <CID>`). History opens instantly with the newest 50 sessions and lazily loads 50 more as you scroll; search loads the full index, and cached pages refresh silently after 30 seconds.
 * 📊 **Plan-Aware Quota Display**: Tracks Gemini and Claude model quota pools, hides Claude entirely when your plan does not include Claude models, and collapses the display to weekly-only when weekly quota hits `0%` (`[Gemini: X%]`, `[Gemini: 0%(W)]`, or `[Gemini: X% | Claude: Y%]`).
 * ⏳ **Next Reset Countdown**: Shows how long until each visible quota pool resets (weekly or 5h window) directly in the dashboard.
 * ⚡ **Non-Blocking Background Refresh**: Press `[r]` inside TUI to fetch fresh live quota metrics asynchronously with 15s debouncing.

@@ -1,11 +1,11 @@
 //! Session discovery, transcript cleaning, and cross-account conversation import.
 
-pub mod cache;
 mod import;
 mod scan;
+pub mod store;
 
 pub use import::import_conversation;
-pub use scan::scan_sessions;
+pub use store::{PageRequest, PageResult, SessionStore};
 
 /// Represents summary metadata for a previously recorded conversation session.
 #[derive(Debug, Clone)]

@@ -1,40 +1,70 @@
-//! Parallel transcript discovery and metadata extraction for the Session Explorer.
+//! Lazy transcript discovery and metadata extraction for the Session Explorer.
 
 use super::{account_from_path, clean_user_text, sanitize_summary, SessionInfo};
 use chrono::{DateTime, Local};
 use serde_json::Value;
 use std::collections::HashMap;
-use std::fs::{self, Metadata};
-use std::os::unix::fs::MetadataExt;
+use std::fs;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-/// Physical transcript group; hardlinked paths share one parsed result.
-struct TranscriptGroup {
-    paths: Vec<PathBuf>,
-    modified_ts: u64,
+/// One deduplicated transcript entry discovered without reading its contents.
+struct TranscriptEntry {
+    cid: String,
+    path: PathBuf,
+    timestamp: u64,
     size_bytes: u64,
+    account: String,
 }
 
-/// Prompt metadata extracted once per unique physical transcript.
+/// Prompt metadata extracted from one transcript file.
 struct ParsedTranscript {
     line_count: usize,
     summary: String,
     full_prompt: String,
 }
 
-/// Scans standard Antigravity CLI and profile brain directories for session transcripts.
-pub fn scan_sessions() -> Vec<SessionInfo> {
-    let groups = collect_transcript_groups();
-    let parsed = parse_groups(&groups);
-    let mut session_map = HashMap::new();
-    for (group, parsed) in groups.iter().zip(parsed) {
-        insert_group_sessions(group, parsed, &mut session_map);
+/// Sorted metadata index supporting lazy page parsing.
+pub struct SessionIndex {
+    entries: Vec<TranscriptEntry>,
+}
+
+impl SessionIndex {
+    /// Returns the number of unique conversations discovered.
+    pub fn len(&self) -> usize {
+        self.entries.len()
     }
 
-    let mut sessions: Vec<SessionInfo> = session_map.into_values().collect();
-    sessions.sort_by_key(|s| std::cmp::Reverse(s.timestamp));
-    sessions
+    /// Parses `count` entries starting at `start`, returning `(entries_loaded, sessions)`.
+    pub fn load_range(&self, start: usize, count: usize) -> (usize, Vec<SessionInfo>) {
+        if count == 0 || start >= self.entries.len() {
+            return (0, Vec::new());
+        }
+        let end = start.saturating_add(count).min(self.entries.len());
+        let slice = &self.entries[start..end];
+        (slice.len(), parse_entries(slice))
+    }
+}
+
+/// Discovers all transcripts and returns a metadata-only sorted index.
+pub fn discover_sessions() -> SessionIndex {
+    discover_from_roots(transcript_roots())
+}
+
+/// Builds a metadata index from the supplied brain roots (testable helper).
+pub(super) fn discover_from_roots(roots: Vec<PathBuf>) -> SessionIndex {
+    let mut by_cid = HashMap::new();
+    for root in roots {
+        collect_root_entries(&root, &mut by_cid);
+    }
+    let mut entries: Vec<TranscriptEntry> = by_cid.into_values().collect();
+    entries.sort_by(|a, b| {
+        b.timestamp
+            .cmp(&a.timestamp)
+            .then_with(|| a.cid.cmp(&b.cid))
+    });
+    SessionIndex { entries }
 }
 
 /// Builds the list of brain roots across default and named profile directories.
@@ -58,17 +88,8 @@ fn transcript_roots() -> Vec<PathBuf> {
     roots
 }
 
-/// Discovers transcripts and groups hardlinked duplicates by device and inode.
-fn collect_transcript_groups() -> Vec<TranscriptGroup> {
-    let mut groups: HashMap<(u64, u64), TranscriptGroup> = HashMap::new();
-    for root in transcript_roots() {
-        collect_root_transcripts(&root, &mut groups);
-    }
-    groups.into_values().collect()
-}
-
-/// Collects the standard `<brain>/<cid>/.system_generated/logs/transcript.jsonl` layout.
-fn collect_root_transcripts(root: &Path, groups: &mut HashMap<(u64, u64), TranscriptGroup>) {
+/// Collects the standard `<brain>/<cid>/.system_generated/logs/transcript.jsonl` entries.
+fn collect_root_entries(root: &Path, by_cid: &mut HashMap<String, TranscriptEntry>) {
     let Ok(entries) = fs::read_dir(root) else {
         return;
     };
@@ -81,59 +102,63 @@ fn collect_root_transcripts(root: &Path, groups: &mut HashMap<(u64, u64), Transc
         let Ok(meta) = path.metadata() else {
             continue;
         };
-        insert_transcript(path, &meta, groups);
+        insert_entry(path, &meta, by_cid);
     }
 }
 
-/// Adds a transcript path to its physical inode group, creating the group if needed.
-fn insert_transcript(
-    path: PathBuf,
-    meta: &Metadata,
-    groups: &mut HashMap<(u64, u64), TranscriptGroup>,
-) {
-    let key = (meta.dev(), meta.ino());
-    if let Some(group) = groups.get_mut(&key) {
-        group.paths.push(path);
+/// Keeps the newest discovery record for each conversation ID.
+fn insert_entry(path: PathBuf, meta: &fs::Metadata, by_cid: &mut HashMap<String, TranscriptEntry>) {
+    let cid = extract_cid(&path);
+    if cid == "unknown" || cid == "scratch" {
         return;
     }
-    groups.insert(
-        key,
-        TranscriptGroup {
-            paths: vec![path],
-            modified_ts: modified_timestamp(meta),
+    let timestamp = modified_timestamp(meta);
+    let should_insert = by_cid
+        .get(&cid)
+        .is_none_or(|existing| timestamp > existing.timestamp);
+    if !should_insert {
+        return;
+    }
+    let account = account_from_path(&path);
+    by_cid.insert(
+        cid.clone(),
+        TranscriptEntry {
+            cid,
+            path,
+            timestamp,
             size_bytes: meta.len(),
+            account,
         },
     );
 }
 
 /// Extracts the modification timestamp in seconds, defaulting to zero on errors.
-fn modified_timestamp(meta: &Metadata) -> u64 {
+fn modified_timestamp(meta: &fs::Metadata) -> u64 {
     meta.modified()
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_secs())
 }
 
-/// Parses each unique physical transcript using up to eight background workers.
-fn parse_groups(groups: &[TranscriptGroup]) -> Vec<Option<ParsedTranscript>> {
-    let workers = worker_count(groups.len());
+/// Parses a range of transcript entries using up to eight background workers.
+fn parse_entries(entries: &[TranscriptEntry]) -> Vec<SessionInfo> {
+    let workers = worker_count(entries.len());
     if workers <= 1 {
-        return parse_batch(groups);
+        return parse_entry_batch(entries);
     }
-    let chunk_size = groups.len().div_ceil(workers);
+    let chunk_size = entries.len().div_ceil(workers);
     std::thread::scope(|scope| {
-        let handles: Vec<_> = groups
+        let handles: Vec<_> = entries
             .chunks(chunk_size)
-            .map(|batch| (batch.len(), scope.spawn(move || parse_batch(batch))))
+            .map(|batch| scope.spawn(move || parse_entry_batch(batch)))
             .collect();
-        let mut parsed = Vec::with_capacity(groups.len());
-        for (len, handle) in handles {
-            match handle.join() {
-                Ok(batch) => parsed.extend(batch),
-                Err(_) => parsed.extend((0..len).map(|_| None)),
+        let mut sessions = Vec::new();
+        for handle in handles {
+            if let Ok(mut batch) = handle.join() {
+                sessions.append(&mut batch);
             }
         }
-        parsed
+        sessions
     })
 }
 
@@ -149,24 +174,68 @@ fn worker_count(item_count: usize) -> usize {
         .min(item_count)
 }
 
-/// Parses a batch of transcript groups in order.
-fn parse_batch(batch: &[TranscriptGroup]) -> Vec<Option<ParsedTranscript>> {
-    batch
-        .iter()
-        .map(|group| group.paths.first().and_then(|path| parse_transcript(path)))
-        .collect()
+/// Parses one batch of transcript entries in order.
+fn parse_entry_batch(batch: &[TranscriptEntry]) -> Vec<SessionInfo> {
+    batch.iter().filter_map(parse_entry).collect()
 }
 
-/// Reads and parses one transcript file, returning `None` when unreadable.
+/// Builds a `SessionInfo` for one discovered entry.
+fn parse_entry(entry: &TranscriptEntry) -> Option<SessionInfo> {
+    let parsed = parse_transcript(&entry.path)?;
+    let short_cid = entry.cid.get(..8).unwrap_or(&entry.cid).to_string();
+    Some(SessionInfo {
+        cid: entry.cid.clone(),
+        short_cid,
+        datetime: format_datetime(entry.timestamp),
+        timestamp: entry.timestamp,
+        size_bytes: entry.size_bytes,
+        line_count: parsed.line_count,
+        summary: parsed.summary,
+        full_prompt: parsed.full_prompt,
+        account: entry.account.clone(),
+    })
+}
+
+/// Streams one transcript file, counting lines and extracting the first prompt.
 fn parse_transcript(path: &Path) -> Option<ParsedTranscript> {
-    let content = fs::read_to_string(path).ok()?;
-    Some(parse_transcript_content(&content))
+    let file = fs::File::open(path).ok()?;
+    let reader = BufReader::new(file);
+    let mut line_count = 0;
+    let mut raw_prompt = None;
+    for line in reader.lines() {
+        let Ok(line) = line else {
+            return None;
+        };
+        line_count += 1;
+        if raw_prompt.is_none() && is_prompt_line(&line) {
+            raw_prompt = extract_prompt_from_line(&line);
+        }
+    }
+    Some(build_parsed(line_count, raw_prompt))
 }
 
-/// Extracts line count and first meaningful user prompt from transcript JSONL.
+/// Parses transcript JSONL content already held in memory (used by unit tests).
+#[cfg(test)]
 fn parse_transcript_content(content: &str) -> ParsedTranscript {
-    let line_count = content.lines().count();
-    let raw_prompt = find_raw_prompt(content);
+    let mut line_count = 0;
+    let mut raw_prompt = None;
+    for line in content.lines() {
+        line_count += 1;
+        if raw_prompt.is_none() && is_prompt_line(line) {
+            raw_prompt = extract_prompt_from_line(line);
+        }
+    }
+    build_parsed(line_count, raw_prompt)
+}
+
+/// Returns whether a JSONL line may contain a user prompt.
+fn is_prompt_line(line: &str) -> bool {
+    line.contains("\"USER_INPUT\"") || line.contains("\"type\":\"USER_INPUT\"")
+}
+
+/// Builds parsed metadata from line count and optional raw prompt.
+fn build_parsed(line_count: usize, raw_prompt: Option<String>) -> ParsedTranscript {
+    let raw_prompt = raw_prompt.unwrap_or_else(|| "New Conversation".to_string());
     let full_prompt = clean_user_text(&raw_prompt);
     ParsedTranscript {
         line_count,
@@ -179,16 +248,7 @@ fn parse_transcript_content(content: &str) -> ParsedTranscript {
     }
 }
 
-/// Finds the first user prompt with meaningful text after cleaning.
-fn find_raw_prompt(content: &str) -> String {
-    content
-        .lines()
-        .filter(|line| line.contains("\"USER_INPUT\"") || line.contains("\"type\":\"USER_INPUT\""))
-        .find_map(extract_prompt_from_line)
-        .unwrap_or_else(|| "New Conversation".to_string())
-}
-
-/// Parses a candidate JSONL line and returns its cleaned-eligible prompt content.
+/// Parses a candidate JSONL line and returns its prompt content when meaningful.
 fn extract_prompt_from_line(line: &str) -> Option<String> {
     let json: Value = serde_json::from_str(line).ok()?;
     let text = json.get("content").and_then(Value::as_str)?;
@@ -199,60 +259,11 @@ fn extract_prompt_from_line(line: &str) -> Option<String> {
     }
 }
 
-/// Creates sessions for every path in a hardlinked group and keeps the newest duplicate.
-fn insert_group_sessions(
-    group: &TranscriptGroup,
-    parsed: Option<ParsedTranscript>,
-    session_map: &mut HashMap<String, SessionInfo>,
-) {
-    let Some(parsed) = parsed else {
-        return;
-    };
-    let datetime = format_datetime(group.modified_ts);
-    for path in &group.paths {
-        let Some(session) = build_session(path, group, &parsed, &datetime) else {
-            continue;
-        };
-        let key = session.cid.clone();
-        let is_newer = session_map
-            .get(&key)
-            .is_none_or(|existing| session.timestamp > existing.timestamp);
-        if is_newer {
-            session_map.insert(key, session);
-        }
-    }
-}
-
 /// Formats a Unix timestamp as a local `YYYY-MM-DD HH:MM` string.
 fn format_datetime(modified_ts: u64) -> String {
     DateTime::from_timestamp(modified_ts as i64, 0)
         .map(|t| t.with_timezone(&Local).format("%Y-%m-%d %H:%M").to_string())
         .unwrap_or_else(|| "Unknown".to_string())
-}
-
-/// Builds a session record for one transcript path within a physical group.
-fn build_session(
-    path: &Path,
-    group: &TranscriptGroup,
-    parsed: &ParsedTranscript,
-    datetime: &str,
-) -> Option<SessionInfo> {
-    let cid = extract_cid(path);
-    if cid == "unknown" || cid == "scratch" {
-        return None;
-    }
-    let short_cid = cid.get(..8).unwrap_or(&cid).to_string();
-    Some(SessionInfo {
-        cid,
-        short_cid,
-        datetime: datetime.to_string(),
-        timestamp: group.modified_ts,
-        size_bytes: group.size_bytes,
-        line_count: parsed.line_count,
-        summary: parsed.summary.clone(),
-        full_prompt: parsed.full_prompt.clone(),
-        account: account_from_path(path),
-    })
 }
 
 /// Extracts the 36-character conversation UUID from a transcript path.
@@ -272,6 +283,19 @@ fn extract_cid(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn write_transcript(root: &Path, cid: &str, prompt: &str) -> PathBuf {
+        let logs = root.join(cid).join(".system_generated/logs");
+        fs::create_dir_all(&logs).unwrap();
+        let path = logs.join("transcript.jsonl");
+        let line = format!("{{\"type\":\"USER_INPUT\",\"content\":\"{prompt}\"}}\n");
+        fs::write(&path, line).unwrap();
+        path
+    }
+
+    fn temp_root(tag: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("agym_scan_{tag}_{}", std::process::id()))
+    }
 
     #[test]
     fn test_parse_transcript_content_uses_first_meaningful_prompt() {
@@ -303,20 +327,49 @@ mod tests {
     }
 
     #[test]
-    fn test_collect_root_transcripts_standard_layout() {
-        let root = std::env::temp_dir().join(format!("agym_scan_{}", std::process::id()));
+    fn test_collect_root_entries_standard_layout() {
+        let root = temp_root("layout");
         let _ = fs::remove_dir_all(&root);
-        let logs = root.join("4e83d68b-7901-4753-ad37-34ff215a3297/.system_generated/logs");
-        fs::create_dir_all(&logs).unwrap();
-        fs::write(logs.join("transcript.jsonl"), b"{}\n").unwrap();
+        let cid = "4e83d68b-7901-4753-ad37-34ff215a3297";
+        write_transcript(&root, cid, "Hello");
 
-        let mut groups = HashMap::new();
-        collect_root_transcripts(&root, &mut groups);
-        assert_eq!(groups.len(), 1);
-        let group = groups.values().next().unwrap();
-        assert_eq!(group.paths.len(), 1);
-        assert!(group.paths[0].ends_with("transcript.jsonl"));
-
+        let mut entries = HashMap::new();
+        collect_root_entries(&root, &mut entries);
+        assert_eq!(entries.len(), 1);
+        let entry = entries.values().next().unwrap();
+        assert!(entry.path.ends_with("transcript.jsonl"));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_discover_dedupes_by_cid_and_loads_pages_lazily() {
+        let root_a = temp_root("dedupe_a");
+        let root_b = temp_root("dedupe_b");
+        let _ = fs::remove_dir_all(&root_a);
+        let _ = fs::remove_dir_all(&root_b);
+        let cid_one = "4e83d68b-7901-4753-ad37-34ff215a3297";
+        let cid_two = "6f94e79c-8a12-4864-be48-450326b43a08";
+        let first = write_transcript(&root_a, cid_one, "First prompt");
+        let second = write_transcript(&root_a, cid_two, "Second prompt");
+        let dup_logs = root_b.join(cid_one).join(".system_generated/logs");
+        fs::create_dir_all(&dup_logs).unwrap();
+        fs::hard_link(&first, dup_logs.join("transcript.jsonl")).unwrap();
+        let _ = second;
+
+        let index = discover_from_roots(vec![root_a.clone(), root_b.clone()]);
+        assert_eq!(index.len(), 2);
+        let (loaded, page) = index.load_range(0, 1);
+        assert_eq!(loaded, 1);
+        assert_eq!(page.len(), 1);
+        let (loaded, page) = index.load_range(1, 1);
+        assert_eq!(loaded, 1);
+        assert_eq!(page.len(), 1);
+        assert!(page[0].summary == "First prompt" || page[0].summary == "Second prompt");
+
+        let (loaded, page) = index.load_range(5, 10);
+        assert_eq!(loaded, 0);
+        assert!(page.is_empty());
+        let _ = fs::remove_dir_all(&root_a);
+        let _ = fs::remove_dir_all(&root_b);
     }
 }

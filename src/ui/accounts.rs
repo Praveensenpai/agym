@@ -7,16 +7,15 @@ mod table;
 mod update_modal;
 
 use crate::account::{
-    has_active_keyring_token, interactive_remove_account, list_account_infos,
-    list_account_infos_cached, prepare_new_session, set_active_account, AccountInfo,
+    has_active_keyring_token, list_account_infos, list_account_infos_cached, AccountInfo,
 };
 use crate::ui::widgets::{
     filter_account_indices, format_refresh_cooldown, next_index, prev_index,
     COOLDOWN_DISPLAY_DURATION, EVENT_POLL_TIMEOUT, HELP_ACCOUNTS_ALREADY_RUNNING, REFRESH_COOLDOWN,
     REFRESH_COOLDOWN_SECS,
 };
-use crate::ui::{run_sessions_tui, TerminalGuard};
-use crate::update::{check_update_if_due, mark_ignored_forever, perform_update, ReleaseInfo};
+use crate::ui::TerminalGuard;
+use crate::update::{check_update_if_due, mark_ignored_forever, ReleaseInfo};
 use anyhow::Result;
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{widgets::TableState, Frame};
@@ -280,10 +279,9 @@ impl Default for AccountsApp {
     }
 }
 
-/// Runs the interactive Accounts management TUI event loop.
-pub fn run_accounts_tui() -> Result<()> {
+/// Runs the interactive Accounts management TUI event loop with an existing app.
+pub(super) fn run_accounts_tui(app: &mut AccountsApp) -> Result<AccountsOutcome> {
     let mut guard = TerminalGuard::new()?;
-    let mut app = AccountsApp::new();
 
     let outcome = loop {
         app.poll_updates();
@@ -303,15 +301,7 @@ pub fn run_accounts_tui() -> Result<()> {
     };
 
     drop(guard);
-
-    match outcome {
-        AccountsOutcome::Quit => Ok(()),
-        AccountsOutcome::SwitchToSessions => run_sessions_tui(),
-        AccountsOutcome::PrepareNewSession => prepare_new_session(),
-        AccountsOutcome::InteractiveRemove => interactive_remove_account(),
-        AccountsOutcome::SwitchAccount(email) => set_active_account(&email),
-        AccountsOutcome::PerformUpdate(release) => perform_update(&release),
-    }
+    Ok(outcome)
 }
 
 #[cfg(test)]

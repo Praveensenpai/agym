@@ -1,27 +1,30 @@
 //! Interactive Session history explorer and AGY conversation launcher.
 //!
-//! Provides the split-screen TUI interface for inspecting past Antigravity transcripts,
-//! full-prompt previews, and resuming sessions via external `agy --conversation <cid>` execution.
+//! Provides the split-screen TUI for inspecting past Antigravity transcripts,
+//! full-prompt previews, and resuming sessions via external `agy --conversation <cid>`.
 
 mod confirm;
+mod launch;
+mod loader;
 mod table;
 
-use crate::account::{current_active_email, email_prefix, set_active_account};
-use crate::session::cache::{load_cached_sessions, store_cached_sessions};
-use crate::session::{import_conversation, scan_sessions, SessionInfo};
+pub(super) use launch::{copy_and_resume, launch_agy_conversation};
+use loader::{LoadUpdate, SessionLoader};
+
+use crate::account::{current_active_email, email_prefix};
+use crate::session::{SessionInfo, SessionStore};
 use crate::ui::widgets::{
-    cycle_button_focus, filter_session_indices, next_index, prev_index, style_dimmed,
-    style_warning, EVENT_POLL_TIMEOUT, HELP_SESSIONS_CONFIRM, HELP_SESSIONS_DEFAULT,
-    HELP_SESSIONS_SCANNING, RESUME_BUTTON_COUNT,
+    filter_session_indices, next_index, prev_index, style_dimmed, style_warning,
+    EVENT_POLL_TIMEOUT, HELP_SESSIONS_CONFIRM, HELP_SESSIONS_DEFAULT, HELP_SESSIONS_LOADING_ALL,
+    HELP_SESSIONS_LOADING_MORE, HELP_SESSIONS_REFRESHING, HELP_SESSIONS_SCANNING,
 };
-use crate::ui::{run_accounts_tui, TerminalGuard};
-use anyhow::{Context, Result};
+use crate::ui::TerminalGuard;
+use anyhow::Result;
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     widgets::{Block, Borders, Paragraph, TableState},
     Frame,
 };
-use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
 /// Action to execute after exiting the Sessions TUI event loop.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,7 +44,7 @@ pub enum SessionsOutcome {
 /// State for the account-switch confirmation overlay.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfirmState {
-    /// Index into `SessionsApp::sessions` for the session to resume.
+    /// Index into loaded sessions for the session to resume.
     pub session_idx: usize,
     /// Focused button index (`0` = Switch, `1` = Copy, `2` = Cancel).
     pub focused: usize,
@@ -49,12 +52,12 @@ pub struct ConfirmState {
 
 /// State machine for the interactive Sessions TUI view.
 pub struct SessionsApp {
-    /// List of scanned session transcripts.
-    pub sessions: Vec<SessionInfo>,
-    /// Whether the background transcript scan is still running.
-    pub is_scanning: bool,
-    /// Receiver for results delivered by the background transcript scan.
-    scan_rx: Receiver<Vec<SessionInfo>>,
+    /// Lazy store of discovered metadata and already parsed session pages.
+    store: Option<SessionStore>,
+    /// Background loader coordinating page scans, search loads, and refreshes.
+    loader: SessionLoader,
+    /// Whether the next appended page should advance selection to its first row.
+    select_next_on_load: bool,
     /// Selection state for the Ratatui Table widget.
     pub state: TableState,
     /// Search filter query string.
@@ -68,37 +71,12 @@ pub struct SessionsApp {
 }
 
 impl SessionsApp {
-    /// Initializes table state, loads cached sessions when fresh, and otherwise
-    /// starts scanning transcripts in the background.
+    /// Creates the view and starts discovering/session first page in the background.
     pub fn new() -> Self {
-        if let Some(sessions) = load_cached_sessions() {
-            let (tx, rx) = channel();
-            drop(tx);
-            let mut app = Self {
-                sessions,
-                is_scanning: false,
-                scan_rx: rx,
-                state: TableState::default(),
-                filter: String::new(),
-                searching: false,
-                show_detail: false,
-                pending_switch: None,
-            };
-            if app.state.selected().is_none() && !app.sessions.is_empty() {
-                app.state.select(Some(0));
-            }
-            return app;
-        }
-
-        let (tx, rx) = channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(scan_sessions());
-        });
-
         Self {
-            sessions: Vec::new(),
-            is_scanning: true,
-            scan_rx: rx,
+            store: None,
+            loader: SessionLoader::new(),
+            select_next_on_load: false,
             state: TableState::default(),
             filter: String::new(),
             searching: false,
@@ -107,25 +85,77 @@ impl SessionsApp {
         }
     }
 
-    /// Applies background scan results once the worker finishes.
-    pub fn poll_scan(&mut self) {
-        if !self.is_scanning {
+    /// Refreshes stale cached sessions silently when re-entering History.
+    pub fn on_enter(&mut self) {
+        self.poll_background();
+        self.loader.refresh_if_stale(&self.store);
+    }
+
+    /// Returns the currently loaded sessions, newest first.
+    pub fn sessions(&self) -> &[SessionInfo] {
+        self.store.as_ref().map_or(&[], SessionStore::sessions)
+    }
+
+    /// Applies background load results to the store and selection state.
+    pub fn poll_background(&mut self) {
+        let old_count = self.sessions().len();
+        let update = self.loader.poll(&mut self.store);
+        match update {
+            LoadUpdate::None => {}
+            LoadUpdate::StoreReplaced { refresh } => self.after_store_replaced(refresh),
+            LoadUpdate::PageAppended => self.after_page_appended(old_count),
+        }
+    }
+
+    /// Selects the first row after initial store replacement when needed.
+    fn after_store_replaced(&mut self, refresh: bool) {
+        if !refresh && self.state.selected().is_none() && !self.sessions().is_empty() {
+            self.state.select(Some(0));
+        }
+    }
+
+    /// Advances selection to the first newly appended page row when requested.
+    fn after_page_appended(&mut self, old_count: usize) {
+        if !self.select_next_on_load {
             return;
         }
-        match self.scan_rx.try_recv() {
-            Ok(sessions) => {
-                store_cached_sessions(sessions.clone());
-                self.sessions = sessions;
-                self.is_scanning = false;
-                if self.state.selected().is_none() && !self.sessions.is_empty() {
-                    self.state.select(Some(0));
-                }
-            }
-            Err(TryRecvError::Disconnected) => {
-                self.is_scanning = false;
-            }
-            Err(TryRecvError::Empty) => {}
+        if self.sessions().len() > old_count {
+            self.state.select(Some(old_count));
         }
+        self.select_next_on_load = false;
+    }
+
+    /// Clamps the table selection to the currently filtered row count.
+    pub fn normalize_selection(&mut self, total: usize) {
+        if total == 0 {
+            self.state.select(None);
+            return;
+        }
+        match self.state.selected() {
+            Some(index) if index >= total => self.state.select(Some(total - 1)),
+            None => self.state.select(Some(0)),
+            Some(_) => {}
+        }
+    }
+
+    /// Whether the initial empty history scan is still in progress.
+    pub fn is_initial_loading(&self) -> bool {
+        self.loader.is_initial()
+    }
+
+    /// Whether a stale cached list is refreshing silently in the background.
+    pub fn is_refreshing(&self) -> bool {
+        self.loader.is_refreshing()
+    }
+
+    /// Whether one additional page is currently loading.
+    pub fn is_loading_more(&self) -> bool {
+        self.loader.is_loading_page()
+    }
+
+    /// Whether the full index is loading for search.
+    pub fn is_loading_all(&self) -> bool {
+        self.loader.is_loading_all()
     }
 
     /// Returns the currently active account prefix (email local-part), or empty if unknown.
@@ -136,86 +166,23 @@ impl SessionsApp {
     }
 
     /// Determines whether the selected session needs an account switch before resuming.
-    ///
-    /// Returns `Some(outcome)` immediately when resumable on the active account,
-    /// otherwise records a pending confirmation and returns `None`.
     fn request_resume(&mut self, filtered_indices: &[usize]) -> Option<SessionsOutcome> {
         let real_idx = self
             .state
             .selected()
             .and_then(|i| filtered_indices.get(i))
             .copied()?;
-        let session = self.sessions.get(real_idx)?;
-        let active = Self::active_account();
-
-        if session.account == "default" || session.account == active {
-            return Some(SessionsOutcome::ResumeSession(session.cid.clone()));
+        let session = self.sessions().get(real_idx)?;
+        let cid = session.cid.clone();
+        let account = session.account.clone();
+        if account == "default" || account == Self::active_account() {
+            return Some(SessionsOutcome::ResumeSession(cid));
         }
-
         self.pending_switch = Some(ConfirmState {
             session_idx: real_idx,
             focused: 0,
         });
         None
-    }
-
-    /// Activates the focused confirmation button, producing the matching outcome.
-    fn confirm_activate(&mut self) -> Option<SessionsOutcome> {
-        let state = self.pending_switch.take()?;
-        let session = self.sessions.get(state.session_idx)?;
-        match state.focused {
-            0 => Some(SessionsOutcome::SwitchAndResume {
-                account: session.account.clone(),
-                cid: session.cid.clone(),
-            }),
-            1 => Some(SessionsOutcome::CopyAndResume {
-                account: session.account.clone(),
-                cid: session.cid.clone(),
-            }),
-            _ => None,
-        }
-    }
-
-    /// Handles keys while the switch confirmation overlay is visible.
-    fn handle_confirm_key(&mut self, key: KeyEvent) -> Option<SessionsOutcome> {
-        match key.code {
-            KeyCode::Char('s') | KeyCode::Char('S') => {
-                self.set_confirm_focus(0);
-                self.confirm_activate()
-            }
-            KeyCode::Char('c') | KeyCode::Char('C') => {
-                self.set_confirm_focus(1);
-                self.confirm_activate()
-            }
-            KeyCode::Enter => self.confirm_activate(),
-            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
-                self.pending_switch = None;
-                None
-            }
-            KeyCode::Left | KeyCode::BackTab => {
-                self.cycle_confirm_focus(false);
-                None
-            }
-            KeyCode::Right | KeyCode::Tab => {
-                self.cycle_confirm_focus(true);
-                None
-            }
-            _ => None,
-        }
-    }
-
-    /// Sets the focused button index, clamped to the valid range.
-    fn set_confirm_focus(&mut self, index: usize) {
-        if let Some(state) = self.pending_switch.as_mut() {
-            state.focused = index.min(RESUME_BUTTON_COUNT - 1);
-        }
-    }
-
-    /// Moves the overlay focus forward or backward with wrap-around.
-    fn cycle_confirm_focus(&mut self, forward: bool) {
-        if let Some(state) = self.pending_switch.as_mut() {
-            state.focused = cycle_button_focus(state.focused, forward);
-        }
     }
 
     /// Handles keyboard events, returning a `SessionsOutcome` when exiting the view.
@@ -227,23 +194,35 @@ impl SessionsApp {
         if self.pending_switch.is_some() {
             return self.handle_confirm_key(key);
         }
-
         if self.searching {
-            match key.code {
-                KeyCode::Esc => {
-                    self.filter.clear();
-                    self.searching = false;
-                }
-                KeyCode::Enter => self.searching = false,
-                KeyCode::Backspace => {
-                    self.filter.pop();
-                }
-                KeyCode::Char(c) => self.filter.push(c),
-                _ => {}
-            }
+            self.handle_search_key(key);
             return None;
         }
+        self.handle_browse_key(key, filtered_indices)
+    }
 
+    /// Handles keys while the search filter input is active.
+    fn handle_search_key(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Esc => {
+                self.filter.clear();
+                self.searching = false;
+            }
+            KeyCode::Enter => self.searching = false,
+            KeyCode::Backspace => {
+                self.filter.pop();
+            }
+            KeyCode::Char(c) => self.filter.push(c),
+            _ => {}
+        }
+    }
+
+    /// Handles hotkeys while browsing the session table.
+    fn handle_browse_key(
+        &mut self,
+        key: KeyEvent,
+        filtered_indices: &[usize],
+    ) -> Option<SessionsOutcome> {
         match key.code {
             KeyCode::Char('q') | KeyCode::Esc => Some(SessionsOutcome::Quit),
             KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
@@ -251,6 +230,7 @@ impl SessionsApp {
             }
             KeyCode::Char('/') => {
                 self.searching = true;
+                self.loader.request_load_all(&self.store);
                 None
             }
             KeyCode::Char(' ') | KeyCode::Char('v') => {
@@ -260,21 +240,38 @@ impl SessionsApp {
             KeyCode::Char('a') | KeyCode::Tab => Some(SessionsOutcome::SwitchToAccounts),
             KeyCode::Enter => self.request_resume(filtered_indices),
             KeyCode::Down | KeyCode::Char('j') => {
-                self.state.select(Some(next_index(
-                    self.state.selected(),
-                    filtered_indices.len(),
-                )));
+                self.move_down(filtered_indices.len());
                 None
             }
             KeyCode::Up | KeyCode::Char('k') => {
-                self.state.select(Some(prev_index(
-                    self.state.selected(),
-                    filtered_indices.len(),
-                )));
+                let index = prev_index(self.state.selected(), filtered_indices.len());
+                self.state.select(Some(index));
                 None
             }
             _ => None,
         }
+    }
+
+    /// Moves down, lazily loading the next page when reaching the loaded bottom.
+    fn move_down(&mut self, total: usize) {
+        if total == 0 {
+            return;
+        }
+        let current = self.state.selected();
+        match current {
+            None => self.state.select(Some(0)),
+            Some(index) if index + 1 < total => self.state.select(Some(index + 1)),
+            Some(_) if self.filter.trim().is_empty() && self.has_more_sessions() => {
+                self.select_next_on_load = true;
+                self.loader.request_next_page(&self.store);
+            }
+            Some(index) => self.state.select(Some(next_index(Some(index), total))),
+        }
+    }
+
+    /// Whether unparsed session entries remain in the metadata index.
+    fn has_more_sessions(&self) -> bool {
+        self.store.as_ref().is_some_and(SessionStore::has_more)
     }
 
     /// Renders header, session table, optional detail preview pane, and footer into the frame.
@@ -282,35 +279,59 @@ impl SessionsApp {
         let chunks = table::layout_chunks(frame, self.show_detail);
         table::render_table(self, frame, &chunks, filtered_indices);
         let footer_idx = table::render_detail_pane(self, frame, &chunks, filtered_indices);
-
-        let status_text = if self.pending_switch.is_some() {
-            HELP_SESSIONS_CONFIRM.to_string()
-        } else if self.searching {
-            format!(
-                " Search: {} (Press Enter to confirm, Esc to clear)",
-                self.filter
-            )
-        } else if self.is_scanning {
-            HELP_SESSIONS_SCANNING.to_string()
-        } else {
-            HELP_SESSIONS_DEFAULT.to_string()
-        };
-
-        let footer_style = if self.is_scanning && self.pending_switch.is_none() && !self.searching {
-            style_warning()
-        } else {
-            style_dimmed()
-        };
+        let status_text = self.status_text();
+        let footer_style =
+            if self.status_is_warning() && self.pending_switch.is_none() && !self.searching {
+                style_warning()
+            } else {
+                style_dimmed()
+            };
         let footer = Paragraph::new(status_text)
             .style(footer_style)
             .block(Block::default().borders(Borders::ALL));
         frame.render_widget(footer, chunks[footer_idx]);
-
         if let Some(state) = &self.pending_switch {
-            if let Some(session) = self.sessions.get(state.session_idx) {
+            if let Some(session) = self.sessions().get(state.session_idx) {
                 confirm::render_confirm_overlay(frame, session, &Self::active_account(), state);
             }
         }
+    }
+
+    /// Returns the footer status message for the current app state.
+    fn status_text(&self) -> String {
+        if self.pending_switch.is_some() {
+            return HELP_SESSIONS_CONFIRM.to_string();
+        }
+        if self.searching {
+            let suffix = if self.is_loading_all() {
+                " (loading all sessions...)"
+            } else {
+                ""
+            };
+            return format!(
+                " Search: {} (Press Enter to confirm, Esc to clear){}",
+                self.filter, suffix
+            );
+        }
+        if self.is_initial_loading() {
+            HELP_SESSIONS_SCANNING.to_string()
+        } else if self.is_loading_all() {
+            HELP_SESSIONS_LOADING_ALL.to_string()
+        } else if self.is_refreshing() {
+            HELP_SESSIONS_REFRESHING.to_string()
+        } else if self.is_loading_more() {
+            HELP_SESSIONS_LOADING_MORE.to_string()
+        } else {
+            HELP_SESSIONS_DEFAULT.to_string()
+        }
+    }
+
+    /// Returns whether the footer should use warning styling for active loading.
+    fn status_is_warning(&self) -> bool {
+        self.is_initial_loading()
+            || self.is_loading_all()
+            || self.is_refreshing()
+            || self.is_loading_more()
     }
 }
 
@@ -320,53 +341,22 @@ impl Default for SessionsApp {
     }
 }
 
-/// Runs the interactive Sessions Explorer TUI event loop.
-///
-/// Handles session browsing, split detail previewing, filtering, and launches
-/// `agy --conversation <cid>` after restoring standard terminal state.
-pub fn run_sessions_tui() -> Result<()> {
+/// Runs the interactive Sessions Explorer event loop with an existing app.
+pub(super) fn run_sessions_tui(app: &mut SessionsApp) -> Result<SessionsOutcome> {
     let mut guard = TerminalGuard::new()?;
-    let mut app = SessionsApp::new();
-
     let outcome = loop {
-        app.poll_scan();
-        let filtered_indices = filter_session_indices(&app.sessions, &app.filter);
-
+        app.poll_background();
+        let filtered_indices = filter_session_indices(app.sessions(), &app.filter);
+        app.normalize_selection(filtered_indices.len());
         guard
             .terminal_mut()
             .draw(|f| app.render(f, &filtered_indices))?;
-
-        if let Some(outcome) = poll_outcome(&mut app, &filtered_indices)? {
+        if let Some(outcome) = poll_outcome(app, &filtered_indices)? {
             break outcome;
         }
     };
-
     drop(guard);
-
-    match outcome {
-        SessionsOutcome::Quit => Ok(()),
-        SessionsOutcome::SwitchToAccounts => run_accounts_tui(),
-        SessionsOutcome::ResumeSession(cid) => launch_agy_conversation(&cid),
-        SessionsOutcome::SwitchAndResume { account, cid } => {
-            set_active_account(&account)?;
-            launch_agy_conversation(&cid)
-        }
-        SessionsOutcome::CopyAndResume { account, cid } => copy_and_resume(&account, &cid),
-    }
-}
-
-/// Copies a conversation into the active account and resumes the new copy.
-fn copy_and_resume(account: &str, cid: &str) -> Result<()> {
-    match import_conversation(account, cid) {
-        Ok(new_cid) => {
-            println!("Copied conversation into active account as {new_cid}");
-            launch_agy_conversation(&new_cid)
-        }
-        Err(e) => {
-            eprintln!("Failed to copy conversation: {e}");
-            Ok(())
-        }
-    }
+    Ok(outcome)
 }
 
 /// Polls one terminal event and forwards key presses into the Sessions state machine.
@@ -381,16 +371,4 @@ fn poll_outcome(
         return Ok(None);
     };
     Ok(app.handle_key(key, filtered_indices))
-}
-
-/// Executes `agy --conversation <cid>` in the restored terminal.
-fn launch_agy_conversation(cid: &str) -> Result<()> {
-    let status = std::process::Command::new("agy")
-        .args(["--conversation", cid])
-        .status()
-        .with_context(|| format!("Failed to execute 'agy --conversation {cid}'"))?;
-    if !status.success() {
-        eprintln!("'agy' exited with status: {status}");
-    }
-    Ok(())
 }

@@ -7,8 +7,8 @@ pub mod accounts;
 pub mod sessions;
 pub mod widgets;
 
-pub use accounts::run_accounts_tui;
-pub use sessions::run_sessions_tui;
+mod run;
+pub use run::run_tui;
 
 use anyhow::Result;
 use crossterm::{

@@ -130,15 +130,6 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn fetch_quota_cached (account_key : & str , auth_path : & Path , no_cache : bool ,) -> Result < AccountQuotaInfo >
   ```
 
-### `src/session/cache.rs` (Role: general, Lines: 67)
-- **Responsibility**: Core general logic in src/session/cache.rs
-- **Imports**: use super :: SessionInfo , use std :: sync :: Arc , use std :: sync :: Mutex , use std :: time :: { Duration , Instant }
-- **Public Functions & Signatures**:
-  ```rust
-  fn load_cached_sessions () -> Option < Vec < SessionInfo > >
-  fn store_cached_sessions (sessions : Vec < SessionInfo >)
-  ```
-
 ### `src/session/import.rs` (Role: general, Lines: 382)
 - **Responsibility**: Core general logic in src/session/import.rs
 - **Imports**: use anyhow :: { Context , Result } , use rusqlite :: Connection , use std :: fs , use std :: path :: { Path , PathBuf }
@@ -147,17 +138,44 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn import_conversation (account : & str , cid : & str) -> Result < String >
   ```
 
-### `src/session/scan.rs` (Role: general, Lines: 322)
+### `src/session/scan.rs` (Role: general, Lines: 375)
 - **Responsibility**: Core general logic in src/session/scan.rs
-- **Imports**: use super :: { account_from_path , clean_user_text , sanitize_summary , SessionInfo } , use chrono :: { DateTime , Local } , use serde_json :: Value , use std :: collections :: HashMap , use std :: fs :: { self , Metadata } , use std :: os :: unix :: fs :: MetadataExt , use std :: path :: { Path , PathBuf } , use std :: time :: UNIX_EPOCH
+- **Imports**: use super :: { account_from_path , clean_user_text , sanitize_summary , SessionInfo } , use chrono :: { DateTime , Local } , use serde_json :: Value , use std :: collections :: HashMap , use std :: fs , use std :: io :: { BufRead , BufReader } , use std :: path :: { Path , PathBuf } , use std :: time :: UNIX_EPOCH
+- **Types & Enums**:
+  ```rust
+  pub struct SessionIndex
+  ```
 - **Public Functions & Signatures**:
   ```rust
-  fn scan_sessions () -> Vec < SessionInfo >
+  fn len (& self) -> usize
+  fn load_range (& self , start : usize , count : usize) -> (usize , Vec < SessionInfo >)
+  fn discover_sessions () -> SessionIndex
+  ```
+
+### `src/session/store.rs` (Role: general, Lines: 172)
+- **Responsibility**: Core general logic in src/session/store.rs
+- **Imports**: use super :: scan :: SessionIndex , use super :: SessionInfo , use std :: sync :: Arc , use std :: time :: { Duration , Instant }
+- **Types & Enums**:
+  ```rust
+  pub struct SessionStore
+  pub struct PageRequest
+  pub struct PageResult
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn load_initial () -> Self
+  fn sessions (& self) -> & [SessionInfo]
+  fn has_more (& self) -> bool
+  fn is_stale (& self) -> bool
+  fn next_page_request (& self) -> Option < PageRequest >
+  fn load_all_request (& self) -> Option < PageRequest >
+  fn apply_page (& mut self , result : PageResult)
+  fn load (self) -> PageResult
   ```
 
 ### `src/session.rs` (Role: general, Lines: 171)
 - **Responsibility**: Core general logic in src/session.rs
-- **Imports**: pub use import :: import_conversation , pub use scan :: scan_sessions
+- **Imports**: pub use import :: import_conversation , pub use store :: { PageRequest , PageResult , SessionStore }
 - **Types & Enums**:
   ```rust
   pub struct SessionInfo
@@ -192,9 +210,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn render_update_overlay (frame : & mut Frame , modal : & UpdateModalState)
   ```
 
-### `src/ui/accounts.rs` (Role: tui, Lines: 319)
+### `src/ui/accounts.rs` (Role: tui, Lines: 309)
 - **Responsibility**: Core tui logic in src/ui/accounts.rs
-- **Imports**: use crate :: account :: { has_active_keyring_token , interactive_remove_account , list_account_infos , list_account_infos_cached , prepare_new_session , set_active_account , AccountInfo , } , use crate :: ui :: widgets :: { filter_account_indices , format_refresh_cooldown , next_index , prev_index , COOLDOWN_DISPLAY_DURATION , EVENT_POLL_TIMEOUT , HELP_ACCOUNTS_ALREADY_RUNNING , REFRESH_COOLDOWN , REFRESH_COOLDOWN_SECS , } , use crate :: ui :: { run_sessions_tui , TerminalGuard } , use crate :: update :: { check_update_if_due , mark_ignored_forever , perform_update , ReleaseInfo } , use anyhow :: Result , use crossterm :: event :: { self , Event , KeyCode , KeyEvent , KeyModifiers } , use ratatui :: { widgets :: TableState , Frame } , use std :: sync :: mpsc :: { channel , Receiver , Sender } , use std :: time :: Instant , use table :: render_accounts_layout , use update_modal :: { handle_update_key , render_update_overlay , UpdateModalAction , UpdateModalState }
+- **Imports**: use crate :: account :: { has_active_keyring_token , list_account_infos , list_account_infos_cached , AccountInfo , } , use crate :: ui :: widgets :: { filter_account_indices , format_refresh_cooldown , next_index , prev_index , COOLDOWN_DISPLAY_DURATION , EVENT_POLL_TIMEOUT , HELP_ACCOUNTS_ALREADY_RUNNING , REFRESH_COOLDOWN , REFRESH_COOLDOWN_SECS , } , use crate :: ui :: TerminalGuard , use crate :: update :: { check_update_if_due , mark_ignored_forever , ReleaseInfo } , use anyhow :: Result , use crossterm :: event :: { self , Event , KeyCode , KeyEvent , KeyModifiers } , use ratatui :: { widgets :: TableState , Frame } , use std :: sync :: mpsc :: { channel , Receiver , Sender } , use std :: time :: Instant , use table :: render_accounts_layout , use update_modal :: { handle_update_key , render_update_overlay , UpdateModalAction , UpdateModalState }
 - **Types & Enums**:
   ```rust
   pub enum AccountsOutcome
@@ -207,7 +225,6 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn request_refresh (& mut self)
   fn handle_key (& mut self , key : KeyEvent , filtered_indices : & [usize] ,) -> Option < AccountsOutcome >
   fn render (& mut self , frame : & mut Frame , filtered_indices : & [usize])
-  fn run_accounts_tui () -> Result < () >
   ```
 
 ### `src/ui/accounts_tests.rs` (Role: tui, Lines: 54)
@@ -216,7 +233,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 
 ### `src/ui/mod.rs` (Role: tui, Lines: 58)
 - **Responsibility**: Core tui logic in src/ui/mod.rs
-- **Imports**: pub use accounts :: run_accounts_tui , pub use sessions :: run_sessions_tui , use anyhow :: Result , use crossterm :: { cursor :: Show , execute , terminal :: { disable_raw_mode , enable_raw_mode , EnterAlternateScreen , LeaveAlternateScreen } , } , use ratatui :: { backend :: CrosstermBackend , Terminal } , use std :: io :: { self , Stdout }
+- **Imports**: pub use run :: run_tui , use anyhow :: Result , use crossterm :: { cursor :: Show , execute , terminal :: { disable_raw_mode , enable_raw_mode , EnterAlternateScreen , LeaveAlternateScreen } , } , use ratatui :: { backend :: CrosstermBackend , Terminal } , use std :: io :: { self , Stdout }
 - **Types & Enums**:
   ```rust
   pub struct TerminalGuard
@@ -228,15 +245,48 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn restore ()
   ```
 
-### `src/ui/sessions/confirm.rs` (Role: tui, Lines: 53)
+### `src/ui/run.rs` (Role: tui, Lines: 81)
+- **Responsibility**: Core tui logic in src/ui/run.rs
+- **Imports**: use super :: accounts :: { run_accounts_tui , AccountsApp , AccountsOutcome } , use super :: sessions :: { copy_and_resume , launch_agy_conversation , run_sessions_tui , SessionsApp , SessionsOutcome , } , use crate :: account :: { interactive_remove_account , prepare_new_session , set_active_account } , use crate :: update :: perform_update , use anyhow :: Result
+- **Public Functions & Signatures**:
+  ```rust
+  fn run_tui () -> Result < () >
+  ```
+
+### `src/ui/sessions/confirm.rs` (Role: tui, Lines: 111)
 - **Responsibility**: Core tui logic in src/ui/sessions/confirm.rs
-- **Imports**: use super :: ConfirmState , use crate :: account :: cached_quota_for_account , use crate :: session :: SessionInfo , use crate :: ui :: widgets :: { centered_rect , format_resume_buttons , format_resume_prompt , style_warning , TITLE_SESSION_CONFIRM , } , use ratatui :: { layout :: { Alignment , Constraint , Direction , Layout } , widgets :: { Block , Borders , Clear , Paragraph , Wrap } , Frame , }
+- **Imports**: use super :: { ConfirmState , SessionsApp , SessionsOutcome } , use crate :: account :: cached_quota_for_account , use crate :: session :: SessionInfo , use crate :: ui :: widgets :: { centered_rect , cycle_button_focus , format_resume_buttons , format_resume_prompt , style_warning , RESUME_BUTTON_COUNT , TITLE_SESSION_CONFIRM , } , use crossterm :: event :: { KeyCode , KeyEvent } , use ratatui :: { layout :: { Alignment , Constraint , Direction , Layout } , widgets :: { Block , Borders , Clear , Paragraph , Wrap } , Frame , }
 - **Public Functions & Signatures**:
   ```rust
   fn render_confirm_overlay (frame : & mut Frame , session : & SessionInfo , active_account : & str , state : & ConfirmState ,)
   ```
 
-### `src/ui/sessions/table.rs` (Role: tui, Lines: 143)
+### `src/ui/sessions/launch.rs` (Role: tui, Lines: 30)
+- **Responsibility**: Core tui logic in src/ui/sessions/launch.rs
+- **Imports**: use crate :: session :: import_conversation , use anyhow :: { Context , Result }
+
+### `src/ui/sessions/loader.rs` (Role: tui, Lines: 181)
+- **Responsibility**: Core tui logic in src/ui/sessions/loader.rs
+- **Imports**: use crate :: session :: { PageRequest , PageResult , SessionStore } , use std :: sync :: mpsc :: { channel , Receiver , TryRecvError }
+- **Types & Enums**:
+  ```rust
+  pub enum LoadUpdate
+  pub struct SessionLoader
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn new () -> Self
+  fn is_initial (& self) -> bool
+  fn is_refreshing (& self) -> bool
+  fn is_loading_page (& self) -> bool
+  fn is_loading_all (& self) -> bool
+  fn refresh_if_stale (& mut self , store : & Option < SessionStore >)
+  fn request_next_page (& mut self , store : & Option < SessionStore >)
+  fn request_load_all (& mut self , store : & Option < SessionStore >)
+  fn poll (& mut self , store : & mut Option < SessionStore >) -> LoadUpdate
+  ```
+
+### `src/ui/sessions/table.rs` (Role: tui, Lines: 145)
 - **Responsibility**: Core tui logic in src/ui/sessions/table.rs
 - **Imports**: use super :: SessionsApp , use crate :: session :: SessionInfo , use crate :: ui :: widgets :: { format_bytes , format_session_detail , format_sessions_header , style_header , style_selected , style_warning , TITLE_SESSION_DETAIL , } , use ratatui :: { layout :: { Constraint , Direction , Layout } , widgets :: { Block , Borders , Paragraph , Row , Table , Wrap } , Frame , }
 - **Public Functions & Signatures**:
@@ -246,9 +296,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn layout_chunks (frame : & Frame , show_detail : bool) -> std :: rc :: Rc < [ratatui :: layout :: Rect] >
   ```
 
-### `src/ui/sessions.rs` (Role: tui, Lines: 396)
+### `src/ui/sessions.rs` (Role: tui, Lines: 374)
 - **Responsibility**: Core tui logic in src/ui/sessions.rs
-- **Imports**: use crate :: account :: { current_active_email , email_prefix , set_active_account } , use crate :: session :: cache :: { load_cached_sessions , store_cached_sessions } , use crate :: session :: { import_conversation , scan_sessions , SessionInfo } , use crate :: ui :: widgets :: { cycle_button_focus , filter_session_indices , next_index , prev_index , style_dimmed , style_warning , EVENT_POLL_TIMEOUT , HELP_SESSIONS_CONFIRM , HELP_SESSIONS_DEFAULT , HELP_SESSIONS_SCANNING , RESUME_BUTTON_COUNT , } , use crate :: ui :: { run_accounts_tui , TerminalGuard } , use anyhow :: { Context , Result } , use crossterm :: event :: { self , Event , KeyCode , KeyEvent , KeyModifiers } , use ratatui :: { widgets :: { Block , Borders , Paragraph , TableState } , Frame , } , use std :: sync :: mpsc :: { channel , Receiver , TryRecvError }
+- **Imports**: pub (super) use launch :: { copy_and_resume , launch_agy_conversation } , use loader :: { LoadUpdate , SessionLoader } , use crate :: account :: { current_active_email , email_prefix } , use crate :: session :: { SessionInfo , SessionStore } , use crate :: ui :: widgets :: { filter_session_indices , next_index , prev_index , style_dimmed , style_warning , EVENT_POLL_TIMEOUT , HELP_SESSIONS_CONFIRM , HELP_SESSIONS_DEFAULT , HELP_SESSIONS_LOADING_ALL , HELP_SESSIONS_LOADING_MORE , HELP_SESSIONS_REFRESHING , HELP_SESSIONS_SCANNING , } , use crate :: ui :: TerminalGuard , use anyhow :: Result , use crossterm :: event :: { self , Event , KeyCode , KeyEvent , KeyModifiers } , use ratatui :: { widgets :: { Block , Borders , Paragraph , TableState } , Frame , }
 - **Types & Enums**:
   ```rust
   pub enum SessionsOutcome
@@ -258,11 +308,17 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Public Functions & Signatures**:
   ```rust
   fn new () -> Self
-  fn poll_scan (& mut self)
+  fn on_enter (& mut self)
+  fn sessions (& self) -> & [SessionInfo]
+  fn poll_background (& mut self)
+  fn normalize_selection (& mut self , total : usize)
+  fn is_initial_loading (& self) -> bool
+  fn is_refreshing (& self) -> bool
+  fn is_loading_more (& self) -> bool
+  fn is_loading_all (& self) -> bool
   fn active_account () -> String
   fn handle_key (& mut self , key : KeyEvent , filtered_indices : & [usize] ,) -> Option < SessionsOutcome >
   fn render (& mut self , frame : & mut Frame , filtered_indices : & [usize])
-  fn run_sessions_tui () -> Result < () >
   ```
 
 ### `src/ui/widgets/quota.rs` (Role: tui, Lines: 169)
@@ -282,7 +338,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn format_quota_badge (quota : Option < & AccountQuotaInfo >) -> String
   ```
 
-### `src/ui/widgets.rs` (Role: tui, Lines: 342)
+### `src/ui/widgets.rs` (Role: tui, Lines: 351)
 - **Responsibility**: Core tui logic in src/ui/widgets.rs
 - **Imports**: use crate :: account :: AccountInfo , use crate :: quota :: AccountQuotaInfo , use crate :: session :: SessionInfo , use ratatui :: style :: { Color , Modifier , Style } , use ratatui :: text :: { Line , Span } , use std :: time :: Duration , pub use quota :: { format_quota_badge , format_quota_cell_line } , pub use crate :: session :: format_bytes
 - **Public Functions & Signatures**:

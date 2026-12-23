@@ -75,7 +75,7 @@ fn main() -> Result<()> {
             let mut cmd = Cli::command();
             generate(shell, &mut cmd, "agym", &mut io::stdout());
         }
-        None => ui::run_accounts_tui()?,
+        None => ui::run_tui()?,
     }
 
     Ok(())

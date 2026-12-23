@@ -57,9 +57,11 @@ pub fn render_table(
 /// Builds session rows, or a single status row while scanning or empty.
 fn build_rows(app: &SessionsApp, filtered_indices: &[usize]) -> Vec<Row<'static>> {
     if filtered_indices.is_empty() {
-        let message = if app.is_scanning {
+        let message = if app.is_initial_loading() {
             "Scanning sessions..."
-        } else if app.sessions.is_empty() {
+        } else if app.is_loading_all() {
+            "Loading all sessions for search..."
+        } else if app.sessions().is_empty() {
             "No sessions found."
         } else {
             "No sessions match the current filter."
@@ -76,7 +78,7 @@ fn build_rows(app: &SessionsApp, filtered_indices: &[usize]) -> Vec<Row<'static>
 
     filtered_indices
         .iter()
-        .filter_map(|&idx| app.sessions.get(idx))
+        .filter_map(|&idx| app.sessions().get(idx))
         .map(row_for)
         .collect()
 }
@@ -107,7 +109,7 @@ pub fn render_detail_pane(
         .state
         .selected()
         .and_then(|i| filtered_indices.get(i))
-        .and_then(|&real_idx| app.sessions.get(real_idx));
+        .and_then(|&real_idx| app.sessions().get(real_idx));
     let detail_block = Paragraph::new(format_session_detail(selected_session))
         .wrap(Wrap { trim: false })
         .block(
