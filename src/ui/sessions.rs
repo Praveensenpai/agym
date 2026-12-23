@@ -88,7 +88,8 @@ impl SessionsApp {
     /// Refreshes stale cached sessions silently when re-entering History.
     pub fn on_enter(&mut self) {
         self.poll_background();
-        self.loader.refresh_if_stale(&self.store);
+        let has_filter = !self.filter.trim().is_empty();
+        self.loader.refresh_if_stale(&self.store, has_filter);
     }
 
     /// Returns the currently loaded sessions, newest first.
@@ -207,6 +208,7 @@ impl SessionsApp {
             KeyCode::Esc => {
                 self.filter.clear();
                 self.searching = false;
+                self.loader.cancel_waiting_all();
             }
             KeyCode::Enter => self.searching = false,
             KeyCode::Backspace => {
@@ -262,8 +264,9 @@ impl SessionsApp {
             None => self.state.select(Some(0)),
             Some(index) if index + 1 < total => self.state.select(Some(index + 1)),
             Some(_) if self.filter.trim().is_empty() && self.has_more_sessions() => {
-                self.select_next_on_load = true;
-                self.loader.request_next_page(&self.store);
+                if self.loader.request_next_page(&self.store) {
+                    self.select_next_on_load = true;
+                }
             }
             Some(index) => self.state.select(Some(next_index(Some(index), total))),
         }

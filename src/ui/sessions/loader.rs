@@ -39,7 +39,7 @@ impl SessionLoader {
             phase: Phase::Idle,
             want_all: false,
         };
-        loader.start_store_load(Phase::Initial);
+        loader.start_store_load(Phase::Initial, crate::session::store::SESSION_PAGE_SIZE);
         loader
     }
 
@@ -63,8 +63,9 @@ impl SessionLoader {
         self.phase == Phase::All || self.want_all
     }
 
-    /// Starts a silent refresh when the cached store is stale.
-    pub fn refresh_if_stale(&mut self, store: &Option<SessionStore>) {
+    /// Starts a silent refresh when the cached store is stale, preserving loaded depth
+    /// (or loading the full index when a search filter is active).
+    pub fn refresh_if_stale(&mut self, store: &Option<SessionStore>, load_all: bool) {
         if self.phase != Phase::Idle {
             return;
         }
@@ -72,19 +73,31 @@ impl SessionLoader {
             return;
         };
         if current.is_stale() {
-            self.start_store_load(Phase::Refresh);
+            let target = if load_all {
+                usize::MAX
+            } else {
+                current.loaded_entry_count()
+            };
+            self.start_store_load(Phase::Refresh, target);
         }
     }
 
     /// Loads the next 50 sessions when the user scrolls below loaded rows.
-    pub fn request_next_page(&mut self, store: &Option<SessionStore>) {
+    /// Returns `true` if a new background page load was started.
+    pub fn request_next_page(&mut self, store: &Option<SessionStore>) -> bool {
         if self.phase != Phase::Idle {
-            return;
+            return false;
         }
         let Some(request) = store.as_ref().and_then(SessionStore::next_page_request) else {
-            return;
+            return false;
         };
         self.start_page_load(Phase::Page, request);
+        true
+    }
+
+    /// Clears any queued full-index search load (e.g. when the user cancels search).
+    pub fn cancel_waiting_all(&mut self) {
+        self.want_all = false;
     }
 
     /// Loads all remaining sessions for search, queueing after active work.
@@ -98,7 +111,7 @@ impl SessionLoader {
         }
         let Some(current) = store.as_ref() else {
             self.want_all = true;
-            self.start_store_load(Phase::Initial);
+            self.start_store_load(Phase::Initial, crate::session::store::SESSION_PAGE_SIZE);
             return;
         };
         if let Some(request) = current.load_all_request() {
@@ -130,13 +143,13 @@ impl SessionLoader {
         }
     }
 
-    /// Starts a background discovery plus first-page load.
-    fn start_store_load(&mut self, phase: Phase) {
+    /// Starts a background discovery plus initial load up to `limit` entries.
+    fn start_store_load(&mut self, phase: Phase, limit: usize) {
         let (tx, rx) = channel();
         self.rx = Some(rx);
         self.phase = phase;
         std::thread::spawn(move || {
-            let _ = tx.send(LoadEvent::Store(SessionStore::load_initial()));
+            let _ = tx.send(LoadEvent::Store(SessionStore::load_with_limit(limit)));
         });
     }
 
@@ -177,5 +190,38 @@ fn apply_event(phase: Phase, event: LoadEvent, store: &mut Option<SessionStore>)
             }
             LoadUpdate::PageAppended
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn idle_loader() -> SessionLoader {
+        SessionLoader {
+            rx: None,
+            phase: Phase::Idle,
+            want_all: false,
+        }
+    }
+
+    #[test]
+    fn test_cancel_waiting_all_clears_queued_flag() {
+        let mut loader = idle_loader();
+        loader.phase = Phase::Initial;
+        loader.request_load_all(&None);
+        assert!(loader.is_loading_all());
+
+        loader.cancel_waiting_all();
+        assert!(!loader.is_loading_all());
+    }
+
+    #[test]
+    fn test_request_next_page_returns_false_when_busy_or_empty() {
+        let mut loader = idle_loader();
+        assert!(!loader.request_next_page(&None));
+
+        loader.phase = Phase::Refresh;
+        assert!(!loader.request_next_page(&None));
     }
 }

@@ -266,16 +266,23 @@ fn format_datetime(modified_ts: u64) -> String {
         .unwrap_or_else(|| "Unknown".to_string())
 }
 
+/// Returns whether `name` matches canonical `8-4-4-4-12` UUID formatting.
+fn is_uuid(name: &str) -> bool {
+    if name.len() != 36 {
+        return false;
+    }
+    name.bytes().enumerate().all(|(i, b)| match i {
+        8 | 13 | 18 | 23 => b == b'-',
+        _ => b.is_ascii_hexdigit(),
+    })
+}
+
 /// Extracts the 36-character conversation UUID from a transcript path.
 fn extract_cid(path: &Path) -> String {
     path.ancestors()
         .find_map(|ancestor| {
             let name = ancestor.file_name()?.to_str()?;
-            if name.len() == 36 && name.contains('-') {
-                Some(name.to_string())
-            } else {
-                None
-            }
+            is_uuid(name).then(|| name.to_string())
         })
         .unwrap_or_else(|| "unknown".to_string())
 }
@@ -324,6 +331,11 @@ mod tests {
             "/home/user/.gemini-profiles/gtandel285/antigravity-cli/brain/4e83d68b-7901-4753-ad37-34ff215a3297/.system_generated/logs/transcript.jsonl",
         );
         assert_eq!(extract_cid(path), "4e83d68b-7901-4753-ad37-34ff215a3297");
+
+        let bogus = Path::new(
+            "/home/user/.gemini/brain/not-a-uuid-at-all-just-36-chars-long/.system_generated/logs/transcript.jsonl",
+        );
+        assert_eq!(extract_cid(bogus), "unknown");
     }
 
     #[test]

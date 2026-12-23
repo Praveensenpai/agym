@@ -63,87 +63,89 @@ fn test_cli_invalid_subcommand_error_handling() {
     assert!(combined.contains("not found"));
 }
 
+fn render_banner(frame: &mut ratatui::Frame, area: ratatui::layout::Rect, text: &str) {
+    let widget = Paragraph::new(text)
+        .style(
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        )
+        .block(Block::default().borders(Borders::ALL));
+    frame.render_widget(widget, area);
+}
+
+fn render_footer(frame: &mut ratatui::Frame, area: ratatui::layout::Rect, text: &str) {
+    let widget = Paragraph::new(text)
+        .style(Style::default().fg(Color::DarkGray))
+        .block(Block::default().borders(Borders::ALL));
+    frame.render_widget(widget, area);
+}
+
+fn draw_accounts_table(frame: &mut ratatui::Frame) {
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(3),
+            Constraint::Min(6),
+            Constraint::Length(3),
+        ])
+        .split(frame.area());
+    render_banner(
+        frame,
+        chunks[0],
+        " 🤖 AGYM — Antigravity Accounts (2) | Active: active@test.com",
+    );
+    let rows = vec![
+        Row::new(vec![
+            Cell::from("* ACTIVE"),
+            Cell::from("active@test.com"),
+            Cell::from("[Gemini: 90% | Claude: 80%]").style(Style::default().fg(Color::Green)),
+        ]),
+        Row::new(vec![
+            Cell::from("  INACTIVE"),
+            Cell::from("other@test.com"),
+            Cell::from("[quota unavailable]").style(Style::default().fg(Color::DarkGray)),
+        ]),
+    ];
+    let table = Table::new(
+        rows,
+        [
+            Constraint::Length(12),
+            Constraint::Length(30),
+            Constraint::Min(30),
+        ],
+    )
+    .header(
+        Row::new(vec!["Status", "Account Email", "Quota Metrics"]).style(
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        ),
+    )
+    .block(Block::default().borders(Borders::ALL))
+    .row_highlight_style(
+        Style::default()
+            .fg(Color::Black)
+            .bg(Color::Cyan)
+            .add_modifier(Modifier::BOLD),
+    );
+    let mut state = TableState::default();
+    state.select(Some(0));
+    frame.render_stateful_widget(table, chunks[1], &mut state);
+    render_footer(
+        frame,
+        chunks[2],
+        " [Enter] Switch | [s] Sessions | [n] New Log | [d] Delete | [r] Refresh | [/] Filter | [q] Quit",
+    );
+}
+
 #[test]
 fn test_ratatui_accounts_table_rendering_in_test_backend() {
     let backend = TestBackend::new(120, 24);
     let mut terminal = Terminal::new(backend).expect("failed to construct TestBackend terminal");
+    terminal.draw(draw_accounts_table).expect("draw failed");
 
-    terminal
-        .draw(|frame| {
-            let chunks = Layout::default()
-                .direction(Direction::Vertical)
-                .constraints([
-                    Constraint::Length(3),
-                    Constraint::Min(6),
-                    Constraint::Length(3),
-                ])
-                .split(frame.area());
-
-            let header = Paragraph::new(
-                " 🤖 AGYM — Antigravity Accounts (2) | Active: active@test.com",
-            )
-            .style(
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD),
-            )
-            .block(Block::default().borders(Borders::ALL));
-            frame.render_widget(header, chunks[0]);
-
-            let rows = vec![
-                Row::new(vec![
-                    Cell::from("* ACTIVE"),
-                    Cell::from("active@test.com"),
-                    Cell::from("[Gemini: 90% | Claude: 80%]")
-                        .style(Style::default().fg(Color::Green)),
-                ]),
-                Row::new(vec![
-                    Cell::from("  INACTIVE"),
-                    Cell::from("other@test.com"),
-                    Cell::from("[quota unavailable]")
-                        .style(Style::default().fg(Color::DarkGray)),
-                ]),
-            ];
-
-            let table = Table::new(
-                rows,
-                [
-                    Constraint::Length(12),
-                    Constraint::Length(30),
-                    Constraint::Min(30),
-                ],
-            )
-            .header(
-                Row::new(vec!["Status", "Account Email", "Quota Metrics"]).style(
-                    Style::default()
-                        .fg(Color::Cyan)
-                        .add_modifier(Modifier::BOLD),
-                ),
-            )
-            .block(Block::default().borders(Borders::ALL))
-            .row_highlight_style(
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD),
-            );
-
-            let mut state = TableState::default();
-            state.select(Some(0));
-            frame.render_stateful_widget(table, chunks[1], &mut state);
-
-            let footer = Paragraph::new(
-                " [Enter] Switch | [s] Sessions | [n] New Log | [d] Delete | [r] Refresh | [/] Filter | [q] Quit",
-            )
-            .style(Style::default().fg(Color::DarkGray))
-            .block(Block::default().borders(Borders::ALL));
-            frame.render_widget(footer, chunks[2]);
-        })
-        .expect("draw failed");
-
-    let buffer = terminal.backend().buffer();
-    let rendered_text = buffer_to_string(buffer);
-
+    let rendered_text = buffer_to_string(terminal.backend().buffer());
     assert!(rendered_text.contains("AGYM — Antigravity Accounts"));
     assert!(rendered_text.contains("active@test.com"));
     assert!(rendered_text.contains("* ACTIVE"));
@@ -153,92 +155,82 @@ fn test_ratatui_accounts_table_rendering_in_test_backend() {
     assert!(rendered_text.contains("[q] Quit"));
 }
 
+fn render_session_detail(frame: &mut ratatui::Frame, area: ratatui::layout::Rect) {
+    let detail_text =
+        "ID: cid-full-uuid-1234\nDate: 2026-08-30 12:00\nSize: 2.5KB | Lines: 42\n\nFull prompt description";
+    let detail_block = Paragraph::new(detail_text)
+        .wrap(Wrap { trim: false })
+        .block(
+            Block::default()
+                .title(" 🔍 Session Detail Preview ")
+                .borders(Borders::ALL)
+                .border_style(
+                    Style::default()
+                        .fg(Color::Yellow)
+                        .add_modifier(Modifier::BOLD),
+                ),
+        );
+    frame.render_widget(detail_block, area);
+}
+
+fn draw_sessions_explorer(frame: &mut ratatui::Frame) {
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(3),
+            Constraint::Percentage(50),
+            Constraint::Min(6),
+            Constraint::Length(3),
+        ])
+        .split(frame.area());
+    render_banner(
+        frame,
+        chunks[0],
+        " 💬 AGYM — Session Explorer (1) | Filter: None",
+    );
+    let rows = vec![Row::new(vec![
+        "abc-123".to_string(),
+        "2026-08-30 12:00".to_string(),
+        "2.5KB".to_string(),
+        "42 lines".to_string(),
+        "Refactor authentication flow".to_string(),
+    ])];
+    let table = Table::new(
+        rows,
+        [
+            Constraint::Length(10),
+            Constraint::Length(18),
+            Constraint::Length(10),
+            Constraint::Length(10),
+            Constraint::Min(30),
+        ],
+    )
+    .header(
+        Row::new(vec!["CID", "Date/Time", "Size", "Lines", "Prompt Summary"]).style(
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        ),
+    )
+    .block(Block::default().borders(Borders::ALL));
+    let mut state = TableState::default();
+    state.select(Some(0));
+    frame.render_stateful_widget(table, chunks[1], &mut state);
+    render_session_detail(frame, chunks[2]);
+    render_footer(
+        frame,
+        chunks[3],
+        " [Enter] Resume | [Space/v] Toggle Preview | [a] Accounts | [/] Filter | [q] Quit",
+    );
+}
+
 #[test]
 fn test_ratatui_sessions_explorer_rendering_in_test_backend() {
     let backend = TestBackend::new(120, 30);
     let mut terminal = Terminal::new(backend).expect("failed to construct TestBackend terminal");
+    terminal.draw(draw_sessions_explorer).expect("draw failed");
 
-    terminal
-        .draw(|frame| {
-            let chunks = Layout::default()
-                .direction(Direction::Vertical)
-                .constraints([
-                    Constraint::Length(3),
-                    Constraint::Percentage(50),
-                    Constraint::Min(6),
-                    Constraint::Length(3),
-                ])
-                .split(frame.area());
-
-            let header = Paragraph::new(
-                " 💬 AGYM — Session Explorer (1) | Filter: None",
-            )
-            .style(
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD),
-            )
-            .block(Block::default().borders(Borders::ALL));
-            frame.render_widget(header, chunks[0]);
-
-            let rows = vec![Row::new(vec![
-                "abc-123".to_string(),
-                "2026-08-30 12:00".to_string(),
-                "2.5KB".to_string(),
-                "42 lines".to_string(),
-                "Refactor authentication flow".to_string(),
-            ])];
-
-            let table = Table::new(
-                rows,
-                [
-                    Constraint::Length(10),
-                    Constraint::Length(18),
-                    Constraint::Length(10),
-                    Constraint::Length(10),
-                    Constraint::Min(30),
-                ],
-            )
-            .header(
-                Row::new(vec!["CID", "Date/Time", "Size", "Lines", "Prompt Summary"]).style(
-                    Style::default()
-                        .fg(Color::Cyan)
-                        .add_modifier(Modifier::BOLD),
-                ),
-            )
-            .block(Block::default().borders(Borders::ALL));
-
-            let mut state = TableState::default();
-            state.select(Some(0));
-            frame.render_stateful_widget(table, chunks[1], &mut state);
-
-            let detail_text = "ID: cid-full-uuid-1234\nDate: 2026-08-30 12:00\nSize: 2.5KB | Lines: 42\n\nFull prompt description";
-            let detail_block = Paragraph::new(detail_text)
-                .wrap(Wrap { trim: false })
-                .block(
-                    Block::default()
-                        .title(" 🔍 Session Detail Preview ")
-                        .borders(Borders::ALL)
-                        .border_style(
-                            Style::default()
-                                .fg(Color::Yellow)
-                                .add_modifier(Modifier::BOLD),
-                        ),
-                );
-            frame.render_widget(detail_block, chunks[2]);
-
-            let footer = Paragraph::new(
-                " [Enter] Resume | [Space/v] Toggle Preview | [a] Accounts | [/] Filter | [q] Quit",
-            )
-            .style(Style::default().fg(Color::DarkGray))
-            .block(Block::default().borders(Borders::ALL));
-            frame.render_widget(footer, chunks[3]);
-        })
-        .expect("draw failed");
-
-    let buffer = terminal.backend().buffer();
-    let rendered_text = buffer_to_string(buffer);
-
+    let rendered_text = buffer_to_string(terminal.backend().buffer());
     assert!(rendered_text.contains("Session Explorer"));
     assert!(rendered_text.contains("abc-123"));
     assert!(rendered_text.contains("Refactor authentication flow"));

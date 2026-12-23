@@ -1,5 +1,18 @@
 # Project Rules & Guidelines
 
+## 0. Before Starting Work (Mandatory Sequence)
+Before planning, coding, or making any changes to this project, **always** run the following five steps in order. This ensures rules, skills, and the CODEBASE.md semantic index are current:
+
+1. **`karakuri update`**: Update the karakuri binary and embedded rules/skills.
+2. **`karakuri ensure .`**: Install or refresh the generic guardrails and stack-matching skills (Rust, Python, Mobile, Shell) for this project.
+3. **`karakuri install -g -r -y && karakuri install -p -r -y`**: Refresh global and local rule files (`AGENTS.md`, `GEMINI.md`, `.agents/rules/`) without pulling in optional skills.
+4. **`karakuri digest .`**: Generate/update the main `CODEBASE.md` semantic index (module listings, functions, types, build/test/lint commands).
+5. **`karakuri audit .`**: Audit the codebase against clean-code rules and documentation standards.
+
+> **Single-command equivalent**: `karakuri full` (or `karakuri full --yes` to skip confirmation). Runs all 5 steps in order, re-executes the new binary after Step 1 if updated, and stops immediately on failure.
+
+---
+
 ## 1. Explicit Approval Protocol (Mandatory)
 Never edit any code files or execute destructive modifications without first explaining:
 1. **WHY**: The specific rationale and root cause for the proposed change.
@@ -16,10 +29,7 @@ Never edit any code files or execute destructive modifications without first exp
 - **Autonomous Release & CI/CD Self-Healing (Zero Permission-Seeking)**:
   Once a release is initiated or approved, the agent is 100% responsible for delivering a verified green pipeline. If GitHub Actions, compilation, or release workflows fail due to an error introduced during release/build, the agent MUST autonomously diagnose (`gh run view --log-failed`), fix the error, re-test, re-tag/re-push, and monitor until green.
 - **Latest Rules & Skills First (Mandatory Project Entry)**:
-  Before planning or editing code in any project, always update rules and skills to the latest versions first:
-  1. Run `karakuri update` to update the `karakuri` binary and embedded rules/skills.
-  2. Run `karakuri ensure .` to install or refresh the generic guardrails and stack-matching skills (Rust, Python, Mobile, Shell) in the project; never hand-copy skills between projects.
-  3. Run `karakuri install -g -r -y` (and `karakuri install -p -r -y` if the project has local `AGENTS.md`/`GEMINI.md` rules) so stale rule files are replaced with the latest standards.
+  Follow Section 0 (`karakuri full --yes`, or run steps 1 to 3 manually) before planning or editing code; never hand-copy skills between projects.
 - **Mandatory Doc & Index Sync (Before Completion, Commit, or Release)**:
   Never finish a task, commit, or tag a release with stale documentation. Whenever code, commands, flags, features, config, or workflows change:
   1. Run `karakuri digest .` (or update `CODEBASE.md` manually for non-Rust stacks) so modules, types, and signatures match.

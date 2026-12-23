@@ -33,10 +33,10 @@ pub struct PageResult {
 }
 
 impl SessionStore {
-    /// Discovers all transcript metadata and parses only the first page.
-    pub fn load_initial() -> Self {
+    /// Discovers all transcript metadata and parses up to `min_entries` (at least one page).
+    pub fn load_with_limit(min_entries: usize) -> Self {
         let index = Arc::new(super::scan::discover_sessions());
-        let count = index.len().min(SESSION_PAGE_SIZE);
+        let count = index.len().min(min_entries.max(SESSION_PAGE_SIZE));
         let (entries_loaded, sessions) = index.load_range(0, count);
         Self {
             index,
@@ -44,6 +44,11 @@ impl SessionStore {
             next_entry: entries_loaded,
             refreshed_at: Instant::now(),
         }
+    }
+
+    /// Returns the number of discovered index entries already loaded into this store.
+    pub fn loaded_entry_count(&self) -> usize {
+        self.next_entry
     }
 
     /// Returns the sessions parsed so far, newest first.
@@ -91,8 +96,11 @@ impl SessionStore {
         }
         self.next_entry = result.start.saturating_add(result.entries_loaded);
         self.sessions.extend(result.sessions);
-        self.sessions
-            .sort_by_key(|a| std::cmp::Reverse(a.timestamp));
+        self.sessions.sort_by(|a, b| {
+            b.timestamp
+                .cmp(&a.timestamp)
+                .then_with(|| a.cid.cmp(&b.cid))
+        });
     }
 
     #[cfg(test)]

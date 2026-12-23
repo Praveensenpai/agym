@@ -152,28 +152,37 @@ fn rewrite_jetbox_cid(pb_path: &Path, old_cid: &str, new_cid: &str) -> Result<()
         return Ok(());
     }
     let data = fs::read(pb_path)?;
-    let old = old_cid.as_bytes();
-    let mut out = data.clone();
-    let mut i = 0;
-    while i + old.len() <= out.len() {
-        if &out[i..i + old.len()] == old {
-            out[i..i + new_cid.len()].copy_from_slice(new_cid.as_bytes());
-            i += new_cid.len();
-        } else {
-            i += 1;
-        }
-    }
+    let out = rewrite_cid_bytes(&data, old_cid, new_cid);
     if out != data {
         fs::write(pb_path, out)?;
     }
     Ok(())
 }
 
-/// Clones a single row in `conversation_summaries` under a new conversation ID.
-fn clone_summary_row(src_db: &Path, dst_db: &Path, old_cid: &str, new_cid: &str) -> Result<()> {
-    if !src_db.exists() {
-        return Ok(());
-    }
+type SummaryRow = (
+    String,
+    String,
+    i64,
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    i64,
+    String,
+    String,
+    i64,
+    i64,
+    String,
+    i64,
+    String,
+    Option<Vec<u8>>,
+    String,
+);
+
+fn read_summary_row(src_db: &Path, old_cid: &str) -> Result<Option<SummaryRow>> {
     let conn = Connection::open(src_db)?;
     let mut stmt = conn.prepare(
         "SELECT title, preview, step_count, last_modified_time, workspace_uris, status, source, \
@@ -184,33 +193,44 @@ fn clone_summary_row(src_db: &Path, dst_db: &Path, old_cid: &str, new_cid: &str)
     )?;
     let row = stmt.query_row([old_cid], |r| {
         Ok((
-            r.get::<_, String>(0)?,
-            r.get::<_, String>(1)?,
-            r.get::<_, i64>(2)?,
-            r.get::<_, String>(3)?,
-            r.get::<_, String>(4)?,
-            r.get::<_, String>(5)?,
-            r.get::<_, String>(6)?,
-            r.get::<_, String>(7)?,
-            r.get::<_, String>(8)?,
-            r.get::<_, String>(9)?,
-            r.get::<_, i64>(10)?,
-            r.get::<_, String>(11)?,
-            r.get::<_, String>(12)?,
-            r.get::<_, i64>(13)?,
-            r.get::<_, i64>(14)?,
-            r.get::<_, String>(15)?,
-            r.get::<_, i64>(16)?,
-            r.get::<_, String>(17)?,
-            r.get::<_, Option<Vec<u8>>>(18)?,
-            r.get::<_, String>(19)?,
+            r.get(0)?,
+            r.get(1)?,
+            r.get(2)?,
+            r.get(3)?,
+            r.get(4)?,
+            r.get(5)?,
+            r.get(6)?,
+            r.get(7)?,
+            r.get(8)?,
+            r.get(9)?,
+            r.get(10)?,
+            r.get(11)?,
+            r.get(12)?,
+            r.get(13)?,
+            r.get(14)?,
+            r.get(15)?,
+            r.get(16)?,
+            r.get(17)?,
+            r.get(18)?,
+            r.get(19)?,
         ))
     });
-    let row = match row {
-        Ok(r) => r,
-        Err(_) => return Ok(()),
+    Ok(row.ok())
+}
+
+/// Clones a single row in `conversation_summaries` under a new conversation ID.
+fn clone_summary_row(src_db: &Path, dst_db: &Path, old_cid: &str, new_cid: &str) -> Result<()> {
+    if !src_db.exists() {
+        return Ok(());
+    }
+    let Some(row) = read_summary_row(src_db, old_cid)? else {
+        return Ok(());
     };
     let dst = Connection::open(dst_db)?;
+    let rewritten_summary = row
+        .18
+        .as_deref()
+        .map(|b| rewrite_cid_bytes(b, old_cid, new_cid));
     dst.execute(
         "INSERT OR REPLACE INTO conversation_summaries (conversation_id, title, preview, \
          step_count, last_modified_time, workspace_uris, status, source, project_id, agent_name, \
@@ -238,9 +258,7 @@ fn clone_summary_row(src_db: &Path, dst_db: &Path, old_cid: &str, new_cid: &str)
             row.15,
             row.16,
             row.17,
-            row.18
-                .as_deref()
-                .map(|b| rewrite_cid_bytes(b, old_cid, new_cid)),
+            rewritten_summary,
             row.19
         ],
     )?;

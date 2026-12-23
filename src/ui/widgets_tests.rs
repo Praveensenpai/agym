@@ -121,13 +121,34 @@ fn test_quota_color_and_labels() {
     assert_eq!(account_status_label(false), "  INACTIVE");
 }
 
+fn sample_quota_multi() -> AccountQuotaInfo {
+    AccountQuotaInfo {
+        plan_type: Some("Pro".to_string()),
+        gemini_week_percent: Some(88),
+        gemini_window_percent: Some(49),
+        gemini_percent: Some(49),
+        claude_week_percent: Some(76),
+        claude_window_percent: Some(100),
+        claude_percent: Some(100),
+        top_model_name: Some("Gemini".to_string()),
+        top_model_percent: Some(49),
+        fetched_at: 0,
+        is_fresh: false,
+        plan_checked: true,
+        gemini_week_reset: None,
+        gemini_5h_reset: None,
+        claude_week_reset: None,
+        claude_5h_reset: None,
+    }
+}
+
 #[test]
-fn test_format_helpers() {
+fn test_format_quota_badges() {
     assert_eq!(format_bytes(0), "0B");
     assert_eq!(format_bytes(1024), "1.0KB");
     assert_eq!(format_bytes(1048576), "1.0MB");
-
     assert_eq!(format_quota_badge(None), "[quota unavailable]");
+
     let quota = AccountQuotaInfo {
         plan_type: None,
         gemini_week_percent: None,
@@ -150,30 +171,14 @@ fn test_format_helpers() {
         format_quota_badge(Some(&quota)),
         "[Gemini: 85% | Claude: 40%]"
     );
-
-    let quota_multi = AccountQuotaInfo {
-        plan_type: Some("Pro".to_string()),
-        gemini_week_percent: Some(88),
-        gemini_window_percent: Some(49),
-        gemini_percent: Some(49),
-        claude_week_percent: Some(76),
-        claude_window_percent: Some(100),
-        claude_percent: Some(100),
-        top_model_name: Some("Gemini".to_string()),
-        top_model_percent: Some(49),
-        fetched_at: 0,
-        is_fresh: false,
-        plan_checked: true,
-        gemini_week_reset: None,
-        gemini_5h_reset: None,
-        claude_week_reset: None,
-        claude_5h_reset: None,
-    };
     assert_eq!(
-        format_quota_badge(Some(&quota_multi)),
+        format_quota_badge(Some(&sample_quota_multi())),
         "[Gemini: 88%(W) 49%(5h) | Claude: 76%(W) 100%(5h)]"
     );
+}
 
+#[test]
+fn test_format_headers_and_detail() {
     let acc_hdr = format_accounts_header(3, "user@test.com", false);
     assert_eq!(
         acc_hdr,
@@ -199,24 +204,7 @@ fn test_format_quota_cell_line() {
     let unavail = format_quota_cell_line(None, false);
     assert_eq!(unavail.spans[0].content, "[quota unavailable]");
 
-    let quota_multi = AccountQuotaInfo {
-        plan_type: Some("Pro".to_string()),
-        gemini_week_percent: Some(88),
-        gemini_window_percent: Some(49),
-        gemini_percent: Some(49),
-        claude_week_percent: Some(76),
-        claude_window_percent: Some(100),
-        claude_percent: Some(100),
-        top_model_name: Some("Gemini".to_string()),
-        top_model_percent: Some(49),
-        fetched_at: 0,
-        is_fresh: false,
-        plan_checked: true,
-        gemini_week_reset: None,
-        gemini_5h_reset: None,
-        claude_week_reset: None,
-        claude_5h_reset: None,
-    };
+    let quota_multi = sample_quota_multi();
     let line = format_quota_cell_line(Some(&quota_multi), false);
     let full_text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
     assert!(full_text.contains("Gemini"));
@@ -226,24 +214,14 @@ fn test_format_quota_cell_line() {
     assert!(full_text.contains("W: ◕  76%"));
     assert!(full_text.contains("5h: ● 100%"));
 
-    // Verify vertical divider alignment with 5h-only quota
     let quota_5h = AccountQuotaInfo {
-        plan_type: None,
         gemini_week_percent: None,
         gemini_window_percent: Some(100),
         gemini_percent: Some(100),
         claude_week_percent: None,
         claude_window_percent: Some(100),
         claude_percent: Some(100),
-        top_model_name: None,
-        top_model_percent: None,
-        fetched_at: 0,
-        is_fresh: false,
-        plan_checked: true,
-        gemini_week_reset: None,
-        gemini_5h_reset: None,
-        claude_week_reset: None,
-        claude_5h_reset: None,
+        ..sample_quota_multi()
     };
     let line_5h = format_quota_cell_line(Some(&quota_5h), false);
     let full_text_5h: String = line_5h.spans.iter().map(|s| s.content.as_ref()).collect();

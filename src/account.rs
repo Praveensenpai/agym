@@ -19,6 +19,59 @@ use anyhow::Result;
 use colored::Colorize;
 use inquire::Select;
 
+/// Formats and prints a single account row for CLI listing.
+fn print_account_row(acc: &AccountInfo) -> (bool, Option<String>) {
+    let (badge, is_fresh, fetched_time) = match &acc.quota {
+        Some(q) => (
+            crate::ui::widgets::format_quota_badge(Some(q))
+                .cyan()
+                .to_string(),
+            q.is_fresh,
+            Some(q.formatted_time()),
+        ),
+        None => (
+            crate::ui::widgets::format_quota_badge(None)
+                .dimmed()
+                .to_string(),
+            false,
+            None,
+        ),
+    };
+
+    if acc.is_active {
+        println!(
+            "  {} {} {} {}",
+            "*".green().bold(),
+            acc.email.bold().magenta(),
+            "(active)".green(),
+            badge
+        );
+    } else {
+        println!("    {} {}", acc.email, badge);
+    }
+    (is_fresh, fetched_time)
+}
+
+/// Prints the freshness summary footer after listing accounts.
+fn print_freshness_footer(latest_fetch_time: &str, is_any_fresh: bool) {
+    println!();
+    if is_any_fresh {
+        println!(
+            "{} Quota data: {} • Updated: {}",
+            "ℹ".blue().bold(),
+            "fresh (live)".green().bold(),
+            latest_fetch_time.bold()
+        );
+    } else {
+        println!(
+            "{} Quota data: {} • Last updated: {}",
+            "ℹ".blue().bold(),
+            "cached (5-min TTL)".yellow(),
+            latest_fetch_time.dimmed()
+        );
+    }
+}
+
 /// Lists all saved accounts with their active status and quota badges in CLI output.
 pub fn list_all_accounts(no_cache: bool) -> Result<()> {
     if no_cache {
@@ -29,7 +82,6 @@ pub fn list_all_accounts(no_cache: bool) -> Result<()> {
     }
 
     let accounts = list_account_infos(no_cache);
-
     if accounts.is_empty() {
         println!("{}", "No saved accounts.".yellow());
         return Ok(());
@@ -38,56 +90,19 @@ pub fn list_all_accounts(no_cache: bool) -> Result<()> {
     println!("{}", "Saved Antigravity Accounts:".bold().underline());
     let mut latest_fetch_time: Option<String> = None;
     let mut is_any_fresh = false;
-
     for acc in &accounts {
-        let quota_badge = if let Some(q) = &acc.quota {
-            if q.is_fresh {
-                is_any_fresh = true;
+        let (fresh, fetched) = print_account_row(acc);
+        is_any_fresh |= fresh;
+        if let Some(ts) = fetched {
+            if latest_fetch_time.is_none() || fresh {
+                latest_fetch_time = Some(ts);
             }
-            if latest_fetch_time.is_none() || q.is_fresh {
-                latest_fetch_time = Some(q.formatted_time());
-            }
-            crate::ui::widgets::format_quota_badge(Some(q))
-                .cyan()
-                .to_string()
-        } else {
-            crate::ui::widgets::format_quota_badge(None)
-                .dimmed()
-                .to_string()
-        };
-
-        if acc.is_active {
-            println!(
-                "  {} {} {} {}",
-                "*".green().bold(),
-                acc.email.bold().magenta(),
-                "(active)".green(),
-                quota_badge
-            );
-        } else {
-            println!("    {} {}", acc.email, quota_badge);
         }
     }
 
     if let Some(timestamp) = latest_fetch_time {
-        println!();
-        if is_any_fresh {
-            println!(
-                "{} Quota data: {} • Updated: {}",
-                "ℹ".blue().bold(),
-                "fresh (live)".green().bold(),
-                timestamp.bold()
-            );
-        } else {
-            println!(
-                "{} Quota data: {} • Last updated: {}",
-                "ℹ".blue().bold(),
-                "cached (5-min TTL)".yellow(),
-                timestamp.dimmed()
-            );
-        }
+        print_freshness_footer(&timestamp, is_any_fresh);
     }
-
     Ok(())
 }
 

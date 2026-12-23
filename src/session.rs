@@ -101,14 +101,15 @@ pub fn account_from_path(path: &std::path::Path) -> String {
     const PROFILES_DIR: &str = ".gemini-profiles";
     let mut components = path.components().peekable();
     while let Some(comp) = components.next() {
-        let name = comp.as_os_str().to_string_lossy();
-        if name == PROFILES_DIR {
-            if let Some(profile) = components.peek() {
-                let profile_name = profile.as_os_str().to_string_lossy().to_string();
-                if !profile_name.is_empty() && !profile_name.starts_with('.') {
-                    return profile_name;
-                }
-            }
+        if comp.as_os_str().to_string_lossy() != PROFILES_DIR {
+            continue;
+        }
+        let Some(profile) = components.peek() else {
+            break;
+        };
+        let profile_name = profile.as_os_str().to_string_lossy();
+        if !profile_name.is_empty() && !profile_name.starts_with('.') {
+            return profile_name.into_owned();
         }
     }
     "default".to_string()

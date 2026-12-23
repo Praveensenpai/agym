@@ -40,7 +40,7 @@
 * 🚀 **Instant Account Switching**: Switch Antigravity accounts in <10ms without logging out.
 * 💬 **Embedded Session Explorer**: Press `[s]` or `[Tab]` inside the TUI dashboard to browse and jump directly into previous Antigravity sessions (`agy --conversation <CID>`). History opens instantly with the newest 50 sessions and lazily loads 50 more as you scroll; search loads the full index, and cached pages refresh silently after 30 seconds.
 * 📊 **Plan-Aware Quota Display**: Tracks Gemini and Claude model quota pools, hides Claude entirely when your plan does not include Claude models, and collapses the display to weekly-only when weekly quota hits `0%` (`[Gemini: X%]`, `[Gemini: 0%(W)]`, or `[Gemini: X% | Claude: Y%]`).
-* ⏳ **Next Reset Countdown**: Shows how long until each visible quota pool resets (weekly or 5h window) directly in the dashboard.
+* ⏳ **Next Reset Countdown**: Shows how long until each visible quota pool resets with window labels (`Gemini W: 4d 19h`, `Gemini 5h: 4h 20m · Claude 5h: 4h 05m`) directly in the dashboard.
 * ⚡ **Non-Blocking Background Refresh**: Press `[r]` inside TUI to fetch fresh live quota metrics asynchronously with 15s debouncing.
 * ➕ **Seamless New Session Flow**: Press `[n]` inside TUI to back up your active session and log into a new account.
 * 🗑️ **In-Menu Account Deletion**: Safely delete unused account profiles directly from the interactive TUI menu (`[d]`).

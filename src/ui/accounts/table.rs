@@ -76,10 +76,15 @@ pub fn render_accounts_layout(
 
 fn build_account_rows<'a>(app: &AccountsApp, filtered_indices: &[usize]) -> Vec<Row<'a>> {
     if app.accounts.is_empty() {
+        let (label, detail) = if app.is_refreshing {
+            ("⏳ Loading accounts…", "Please wait")
+        } else {
+            ("No saved accounts.", "Press [n] to add one")
+        };
         return vec![Row::new(vec![
             Cell::from(""),
-            Cell::from("⏳ Loading accounts…"),
-            Cell::from("Please wait"),
+            Cell::from(label),
+            Cell::from(detail),
             Cell::from(""),
         ])];
     }

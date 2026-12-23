@@ -189,41 +189,56 @@ impl AccountsApp {
         key: KeyEvent,
         filtered_indices: &[usize],
     ) -> Option<AccountsOutcome> {
-        if let Some(modal) = self.pending_update.as_mut() {
-            return match handle_update_key(modal, key) {
-                Some(UpdateModalAction::PerformUpdate(release)) => {
-                    self.pending_update = None;
-                    Some(AccountsOutcome::PerformUpdate(release))
-                }
-                Some(UpdateModalAction::Dismiss) => {
-                    self.pending_update = None;
-                    None
-                }
-                Some(UpdateModalAction::IgnoreForever) => {
-                    self.pending_update = None;
-                    let _ = mark_ignored_forever();
-                    None
-                }
-                None => None,
-            };
+        if self.pending_update.is_some() {
+            return self.handle_update_modal_key(key);
         }
-
         if self.searching {
-            match key.code {
-                KeyCode::Esc => {
-                    self.filter.clear();
-                    self.searching = false;
-                }
-                KeyCode::Enter => self.searching = false,
-                KeyCode::Backspace => {
-                    self.filter.pop();
-                }
-                KeyCode::Char(c) => self.filter.push(c),
-                _ => {}
-            }
+            self.handle_search_key(key);
             return None;
         }
+        self.handle_browse_key(key, filtered_indices)
+    }
 
+    fn handle_update_modal_key(&mut self, key: KeyEvent) -> Option<AccountsOutcome> {
+        let modal = self.pending_update.as_mut()?;
+        match handle_update_key(modal, key) {
+            Some(UpdateModalAction::PerformUpdate(release)) => {
+                self.pending_update = None;
+                Some(AccountsOutcome::PerformUpdate(release))
+            }
+            Some(UpdateModalAction::Dismiss) => {
+                self.pending_update = None;
+                None
+            }
+            Some(UpdateModalAction::IgnoreForever) => {
+                self.pending_update = None;
+                let _ = mark_ignored_forever();
+                None
+            }
+            None => None,
+        }
+    }
+
+    fn handle_search_key(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Esc => {
+                self.filter.clear();
+                self.searching = false;
+            }
+            KeyCode::Enter => self.searching = false,
+            KeyCode::Backspace => {
+                self.filter.pop();
+            }
+            KeyCode::Char(c) => self.filter.push(c),
+            _ => {}
+        }
+    }
+
+    fn handle_browse_key(
+        &mut self,
+        key: KeyEvent,
+        filtered_indices: &[usize],
+    ) -> Option<AccountsOutcome> {
         match key.code {
             KeyCode::Char('q') | KeyCode::Esc => Some(AccountsOutcome::Quit),
             KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => {
@@ -291,17 +306,26 @@ pub(super) fn run_accounts_tui(app: &mut AccountsApp) -> Result<AccountsOutcome>
             .terminal_mut()
             .draw(|f| app.render(f, &filtered_indices))?;
 
-        if event::poll(EVENT_POLL_TIMEOUT)? {
-            if let Event::Key(key) = event::read()? {
-                if let Some(outcome) = app.handle_key(key, &filtered_indices) {
-                    break outcome;
-                }
-            }
+        if let Some(outcome) = poll_accounts_outcome(app, &filtered_indices)? {
+            break outcome;
         }
     };
 
     drop(guard);
     Ok(outcome)
+}
+
+fn poll_accounts_outcome(
+    app: &mut AccountsApp,
+    filtered_indices: &[usize],
+) -> Result<Option<AccountsOutcome>> {
+    if !event::poll(EVENT_POLL_TIMEOUT)? {
+        return Ok(None);
+    }
+    let Event::Key(key) = event::read()? else {
+        return Ok(None);
+    };
+    Ok(app.handle_key(key, filtered_indices))
 }
 
 #[cfg(test)]
