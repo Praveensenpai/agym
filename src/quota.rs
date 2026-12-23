@@ -298,33 +298,6 @@ pub fn fetch_quota_cached(
     Ok(quota)
 }
 
-fn read_token_data(acc_path: &Path) -> Result<(Value, String, Option<String>)> {
-    let content = fs::read_to_string(acc_path)?;
-    let tok_json: Value = serde_json::from_str(&content)?;
-    let access_tok = tok_json
-        .get("access_token")
-        .and_then(|v| v.as_str())
-        .or_else(|| {
-            tok_json
-                .get("token")
-                .and_then(|t| t.get("access_token"))
-                .and_then(|v| v.as_str())
-        })
-        .map(|s| s.to_string())
-        .ok_or_else(|| anyhow!("No access token"))?;
-    let refresh_tok = tok_json
-        .get("refresh_token")
-        .and_then(|v| v.as_str())
-        .or_else(|| {
-            tok_json
-                .get("token")
-                .and_then(|t| t.get("refresh_token"))
-                .and_then(|v| v.as_str())
-        })
-        .map(|s| s.to_string());
-    Ok((tok_json, access_tok, refresh_tok))
-}
-
 fn try_refresh_token(
     client: &Client,
     ref_tok: &str,
@@ -368,7 +341,29 @@ struct ApiSession<'a> {
 
 impl<'a> ApiSession<'a> {
     fn new(client: &'a Client, acc_path: &'a Path) -> Result<Self> {
-        let (tok_json, access_tok, refresh_tok) = read_token_data(acc_path)?;
+        let content = fs::read_to_string(acc_path)?;
+        let tok_json: Value = serde_json::from_str(&content)?;
+        let access_tok = tok_json
+            .get("access_token")
+            .and_then(|v| v.as_str())
+            .or_else(|| {
+                tok_json
+                    .get("token")
+                    .and_then(|t| t.get("access_token"))
+                    .and_then(|v| v.as_str())
+            })
+            .map(|s| s.to_string())
+            .ok_or_else(|| anyhow!("No access token"))?;
+        let refresh_tok = tok_json
+            .get("refresh_token")
+            .and_then(|v| v.as_str())
+            .or_else(|| {
+                tok_json
+                    .get("token")
+                    .and_then(|t| t.get("refresh_token"))
+                    .and_then(|v| v.as_str())
+            })
+            .map(|s| s.to_string());
         Ok(Self {
             client,
             acc_path,
