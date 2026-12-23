@@ -97,9 +97,25 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn prepare_new_session () -> Result < () >
   ```
 
-### `src/main.rs` (Role: general, Lines: 82)
+### `src/main.rs` (Role: general, Lines: 85)
 - **Responsibility**: Core general logic in src/main.rs
 - **Imports**: use account :: * , use anyhow :: Result , use clap :: { CommandFactory , Parser , Subcommand } , use clap_complete :: { generate , Shell } , use colored :: Colorize , use std :: io 
+
+### `src/quota/cli.rs` (Role: cli, Lines: 276)
+- **Responsibility**: Core cli logic in src/quota/cli.rs
+- **Imports**: use super :: AccountQuotaInfo , use crate :: account :: { list_account_infos , list_account_infos_cached , AccountInfo } , use anyhow :: { bail , Result } , use clap :: Args , use serde :: Serialize 
+- **Types & Enums**:
+  ```rust
+  pub struct QuotaArgs
+  pub struct PoolQuotaReport
+  pub struct AccountQuotaReport
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn build_quota_report (acc : & AccountInfo) -> AccountQuotaReport
+  fn filter_accounts (accounts : Vec < AccountInfo > , account_query : Option < & str > , active_only : bool ,) -> Result < Vec < AccountInfo > >
+  fn run_quota_cli (args : & QuotaArgs) -> Result < () >
+  ```
 
 ### `src/quota/client.rs` (Role: cli, Lines: 165)
 - **Responsibility**: Core cli logic in src/quota/client.rs
@@ -109,7 +125,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/quota/parse.rs
 - **Imports**: use super :: AccountQuotaInfo , use anyhow :: { anyhow , Result } , use serde_json :: Value 
 
-### `src/quota.rs` (Role: general, Lines: 283)
+### `src/quota.rs` (Role: general, Lines: 284)
 - **Responsibility**: Core general logic in src/quota.rs
 - **Imports**: use anyhow :: Result , use chrono :: { DateTime , Local } , use serde :: { Deserialize , Serialize } , use std :: collections :: HashMap , use std :: fs , use std :: path :: { Path , PathBuf } , use std :: time :: { SystemTime , UNIX_EPOCH } , use client :: fetch_quota_live 
 - **Types & Enums**:

@@ -37,6 +37,8 @@ struct Cli {
 enum Commands {
     /// Save active token from keyring as a saved account profile
     Save,
+    /// Show quota limits and reset countdowns (supports --json for scripts/AI)
+    Quota(quota::cli::QuotaArgs),
     /// Check GitHub Releases and update agym to the latest version
     Update {
         /// Skip confirmation prompt and install immediately when a new version is available
@@ -70,6 +72,7 @@ fn main() -> Result<()> {
                 println!("{}", "✘ No active token found in keyring to save.".red());
             }
         }
+        Some(Commands::Quota(args)) => quota::cli::run_quota_cli(&args)?,
         Some(Commands::Update { yes }) => update::run_update_cli(yes)?,
         Some(Commands::Completions { shell }) => {
             let mut cmd = Cli::command();
