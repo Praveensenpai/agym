@@ -5,6 +5,7 @@
 
 pub mod auth;
 pub mod keyring;
+pub mod select;
 pub mod store;
 
 // Public re-exports for backward compatibility across the codebase

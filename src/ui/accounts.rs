@@ -6,6 +6,7 @@
 mod table;
 mod update_modal;
 
+use crate::account::select::{select_best_account, sort_accounts, SelectCriteria, SortMode};
 use crate::account::{
     has_active_keyring_token, list_account_infos, list_account_infos_cached, AccountInfo,
 };
@@ -86,6 +87,8 @@ pub struct AccountsApp {
     pub update_rx: Receiver<ReleaseInfo>,
     /// Active update confirmation popup modal, when a newer release was found.
     pub pending_update: Option<UpdateModalState>,
+    /// Current account list sort mode (`Quota` or `SoonestReset`).
+    pub sort_mode: SortMode,
 }
 
 impl AccountsApp {
@@ -127,12 +130,14 @@ impl AccountsApp {
             rx,
             update_rx,
             pending_update: None,
+            sort_mode: SortMode::default(),
         }
     }
 
     /// Polls background channel receivers for quota updates and 24-hour release checks.
     pub fn poll_updates(&mut self) {
-        if let Ok((fresh_accounts, is_fresh)) = self.rx.try_recv() {
+        if let Ok((mut fresh_accounts, is_fresh)) = self.rx.try_recv() {
+            sort_accounts(&mut fresh_accounts, self.sort_mode);
             self.accounts = fresh_accounts;
             if is_fresh {
                 self.is_refreshing = false;
@@ -234,6 +239,50 @@ impl AccountsApp {
         }
     }
 
+    fn jump_to_auto_selected(&mut self, filtered_indices: &[usize]) {
+        let now = Instant::now();
+        let best = select_best_account(
+            &self.accounts,
+            &SelectCriteria::default(),
+            chrono::Utc::now(),
+        );
+        let Some(selected) = best else {
+            self.cooldown_msg = Some((
+                " No eligible account (>1% left in Gemini W & 5h with future reset)".to_string(),
+                now + COOLDOWN_DISPLAY_DURATION,
+            ));
+            return;
+        };
+        if let Some(table_idx) = filtered_indices.iter().position(|&idx| {
+            self.accounts
+                .get(idx)
+                .is_some_and(|a| a.email == selected.email)
+        }) {
+            self.state.select(Some(table_idx));
+            self.cooldown_msg = Some((
+                format!(
+                    " Auto-selected {} (W: {}% resets in {}) — press Enter to switch",
+                    selected.email, selected.week_percent, selected.week_reset_in
+                ),
+                now + COOLDOWN_DISPLAY_DURATION,
+            ));
+        } else {
+            self.cooldown_msg = Some((
+                format!(" Best account {} is hidden by filter", selected.email),
+                now + COOLDOWN_DISPLAY_DURATION,
+            ));
+        }
+    }
+
+    fn toggle_sort_mode(&mut self) {
+        self.sort_mode = self.sort_mode.toggle();
+        sort_accounts(&mut self.accounts, self.sort_mode);
+        self.cooldown_msg = Some((
+            format!(" Sorted by: {}", self.sort_mode.label()),
+            Instant::now() + COOLDOWN_DISPLAY_DURATION,
+        ));
+    }
+
     fn handle_browse_key(
         &mut self,
         key: KeyEvent,
@@ -250,6 +299,14 @@ impl AccountsApp {
             }
             KeyCode::Char('r') => {
                 self.request_refresh();
+                None
+            }
+            KeyCode::Char('a') => {
+                self.jump_to_auto_selected(filtered_indices);
+                None
+            }
+            KeyCode::Char('o') => {
+                self.toggle_sort_mode();
                 None
             }
             KeyCode::Char('n') => Some(AccountsOutcome::PrepareNewSession),

@@ -95,6 +95,32 @@ fn reset_countdown_for(
     }
 }
 
+/// Formats both 5h and weekly reset countdowns for a quota pool.
+/// Collapses to weekly-only when weekly quota is 0%.
+fn format_pool_reset(
+    pool: &str,
+    week_percent: Option<u32>,
+    week_reset: Option<&str>,
+    five_h_reset: Option<&str>,
+) -> Option<String> {
+    if week_percent == Some(0) {
+        let wc = format_reset_countdown(week_reset?);
+        return (!wc.is_empty()).then(|| format!("{pool} W: {wc}"));
+    }
+    let five_h = five_h_reset
+        .map(format_reset_countdown)
+        .filter(|s| !s.is_empty());
+    let week = week_reset
+        .map(format_reset_countdown)
+        .filter(|s| !s.is_empty());
+    match (five_h, week) {
+        (Some(h), Some(w)) => Some(format!("{pool} 5h: {h} · W: {w}")),
+        (Some(h), None) => Some(format!("{pool} 5h: {h}")),
+        (None, Some(w)) => Some(format!("{pool} W: {w}")),
+        (None, None) => None,
+    }
+}
+
 impl AccountQuotaInfo {
     /// Returns the next reset countdown and its window label for Gemini quota.
     /// If weekly is 0%, shows weekly reset ("W"); otherwise shows 5h reset ("5h").
@@ -117,19 +143,29 @@ impl AccountQuotaInfo {
     }
 
     /// Formats the next reset countdown display string for the accounts table.
-    /// Shows the window label and countdown (e.g. "Gemini W: 4d 19h",
-    /// "Gemini 5h: 4h 20m · Claude 5h: 4h 05m").
+    /// Shows both 5h and weekly countdowns when available (e.g.
+    /// "Gemini 5h: 4h 20m · W: 4d 19h"), or weekly-only when weekly is 0%.
     pub fn format_next_reset(quota: Option<&AccountQuotaInfo>) -> String {
         let Some(q) = quota else {
             return String::new();
         };
         let mut parts = Vec::new();
-        if let Some((gc, label)) = q.gemini_reset_countdown() {
-            parts.push(format!("Gemini {label}: {gc}"));
+        if let Some(gemini) = format_pool_reset(
+            "Gemini",
+            q.gemini_week_percent,
+            q.gemini_week_reset.as_deref(),
+            q.gemini_5h_reset.as_deref(),
+        ) {
+            parts.push(gemini);
         }
         if q.has_claude_quota() {
-            if let Some((cc, label)) = q.claude_reset_countdown() {
-                parts.push(format!("Claude {label}: {cc}"));
+            if let Some(claude) = format_pool_reset(
+                "Claude",
+                q.claude_week_percent,
+                q.claude_week_reset.as_deref(),
+                q.claude_5h_reset.as_deref(),
+            ) {
+                parts.push(claude);
             }
         }
         if parts.is_empty() {

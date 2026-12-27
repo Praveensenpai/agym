@@ -51,6 +51,31 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/account/keyring.rs
 - **Imports**: use base64 :: engine :: general_purpose :: STANDARD , use base64 :: Engine , # [cfg (target_os = "macos")] pub use macos :: * , # [cfg (target_os = "linux")] pub use linux :: * 
 
+### `src/account/select.rs` (Role: general, Lines: 345)
+- **Responsibility**: Core general logic in src/account/select.rs
+- **Imports**: use super :: { list_account_infos , list_account_infos_cached , set_active_account , AccountInfo } , use crate :: quota :: { format_reset_countdown , AccountQuotaInfo } , use anyhow :: { bail , Result } , use chrono :: { DateTime , Utc } , use clap :: { Args , ValueEnum } , use colored :: Colorize , use serde :: Serialize 
+- **Types & Enums**:
+  ```rust
+  pub enum PoolSelector
+  pub struct SelectCriteria
+  pub struct AutoArgs
+  pub struct SelectedAccount
+  pub enum SortMode
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn toggle (self) -> Self
+  fn label (self) -> & 'static str
+  fn rank_eligible_accounts (accounts : & [AccountInfo] , criteria : & SelectCriteria , now : DateTime < Utc > ,) -> Vec < SelectedAccount >
+  fn select_best_account (accounts : & [AccountInfo] , criteria : & SelectCriteria , now : DateTime < Utc > ,) -> Option < SelectedAccount >
+  fn sort_accounts (accounts : & mut [AccountInfo] , mode : SortMode)
+  fn run_auto_cli (args : & AutoArgs) -> Result < () >
+  ```
+
+### `src/account/select_tests.rs` (Role: general, Lines: 148)
+- **Responsibility**: Core general logic in src/account/select_tests.rs
+- **Imports**: use super :: * , use std :: path :: PathBuf 
+
 ### `src/account/store.rs` (Role: general, Lines: 343)
 - **Responsibility**: Core general logic in src/account/store.rs
 - **Imports**: use super :: auth :: { extract_email_from_token_json , extract_email_from_token_json_offline } , use super :: keyring :: { get_current_keyring_token , write_keyring_token } , use crate :: quota :: { clear_quota_cache , fetch_quota_cached , load_quota_cache , AccountQuotaInfo } , use anyhow :: { anyhow , bail , Result } , use colored :: Colorize , use rusqlite :: Connection , use std :: collections :: HashMap , use std :: fs :: { self , File } , use std :: io :: Write , use std :: os :: unix :: fs as unix_fs , use std :: path :: { Path , PathBuf } 
@@ -87,7 +112,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/account/store_tests.rs
 - **Imports**: use super :: * , use std :: time :: { SystemTime , UNIX_EPOCH } 
 
-### `src/account.rs` (Role: general, Lines: 151)
+### `src/account.rs` (Role: general, Lines: 152)
 - **Responsibility**: Core general logic in src/account.rs
 - **Imports**: pub use keyring :: clear_keyring_token , pub use store :: { cached_quota_for_account , current_active_email , email_prefix , has_active_keyring_token , list_account_infos , list_account_infos_cached , remove_account , save_current_account , set_active_account , AccountInfo , } , use anyhow :: Result , use colored :: Colorize , use inquire :: Select 
 - **Public Functions & Signatures**:
@@ -97,7 +122,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn prepare_new_session () -> Result < () >
   ```
 
-### `src/main.rs` (Role: general, Lines: 85)
+### `src/main.rs` (Role: general, Lines: 88)
 - **Responsibility**: Core general logic in src/main.rs
 - **Imports**: use account :: * , use anyhow :: Result , use clap :: { CommandFactory , Parser , Subcommand } , use clap_complete :: { generate , Shell } , use colored :: Colorize , use std :: io 
 
@@ -125,7 +150,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/quota/parse.rs
 - **Imports**: use super :: AccountQuotaInfo , use anyhow :: { anyhow , Result } , use serde_json :: Value 
 
-### `src/quota.rs` (Role: general, Lines: 284)
+### `src/quota.rs` (Role: general, Lines: 320)
 - **Responsibility**: Core general logic in src/quota.rs
 - **Imports**: use anyhow :: Result , use chrono :: { DateTime , Local } , use serde :: { Deserialize , Serialize } , use std :: collections :: HashMap , use std :: fs , use std :: path :: { Path , PathBuf } , use std :: time :: { SystemTime , UNIX_EPOCH } , use client :: fetch_quota_live 
 - **Types & Enums**:
@@ -150,7 +175,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn fetch_quota_cached (account_key : & str , auth_path : & Path , no_cache : bool ,) -> Result < AccountQuotaInfo >
   ```
 
-### `src/quota_tests.rs` (Role: general, Lines: 81)
+### `src/quota_tests.rs` (Role: general, Lines: 84)
 - **Responsibility**: Core general logic in src/quota_tests.rs
 - **Imports**: use super :: * 
 
@@ -213,7 +238,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn sanitize_summary (raw : & str) -> String
   ```
 
-### `src/ui/accounts/table.rs` (Role: tui, Lines: 133)
+### `src/ui/accounts/table.rs` (Role: tui, Lines: 143)
 - **Responsibility**: Core tui logic in src/ui/accounts/table.rs
 - **Imports**: use super :: AccountsApp , use crate :: ui :: widgets :: { account_status_label , format_accounts_header , format_quota_cell_line , style_dimmed , style_header , style_selected , style_warning , HELP_ACCOUNTS_DEFAULT , HELP_ACCOUNTS_REFRESHING , HELP_ACCOUNTS_UPDATE , } , use ratatui :: { layout :: { Constraint , Direction , Layout } , widgets :: { Block , Borders , Cell , Paragraph , Row , Table } , Frame , } , use std :: time :: Instant 
 - **Public Functions & Signatures**:
@@ -235,9 +260,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn render_update_overlay (frame : & mut Frame , modal : & UpdateModalState)
   ```
 
-### `src/ui/accounts.rs` (Role: tui, Lines: 333)
+### `src/ui/accounts.rs` (Role: tui, Lines: 390)
 - **Responsibility**: Core tui logic in src/ui/accounts.rs
-- **Imports**: use crate :: account :: { has_active_keyring_token , list_account_infos , list_account_infos_cached , AccountInfo , } , use crate :: ui :: widgets :: { filter_account_indices , format_refresh_cooldown , next_index , prev_index , COOLDOWN_DISPLAY_DURATION , EVENT_POLL_TIMEOUT , HELP_ACCOUNTS_ALREADY_RUNNING , REFRESH_COOLDOWN , REFRESH_COOLDOWN_SECS , } , use crate :: ui :: TerminalGuard , use crate :: update :: { check_update_if_due , mark_ignored_forever , ReleaseInfo } , use anyhow :: Result , use crossterm :: event :: { self , Event , KeyCode , KeyEvent , KeyModifiers } , use ratatui :: { widgets :: TableState , Frame } , use std :: sync :: mpsc :: { channel , Receiver , Sender } , use std :: time :: Instant , use table :: render_accounts_layout , use update_modal :: { handle_update_key , render_update_overlay , UpdateModalAction , UpdateModalState } 
+- **Imports**: use crate :: account :: select :: { select_best_account , sort_accounts , SelectCriteria , SortMode } , use crate :: account :: { has_active_keyring_token , list_account_infos , list_account_infos_cached , AccountInfo , } , use crate :: ui :: widgets :: { filter_account_indices , format_refresh_cooldown , next_index , prev_index , COOLDOWN_DISPLAY_DURATION , EVENT_POLL_TIMEOUT , HELP_ACCOUNTS_ALREADY_RUNNING , REFRESH_COOLDOWN , REFRESH_COOLDOWN_SECS , } , use crate :: ui :: TerminalGuard , use crate :: update :: { check_update_if_due , mark_ignored_forever , ReleaseInfo } , use anyhow :: Result , use crossterm :: event :: { self , Event , KeyCode , KeyEvent , KeyModifiers } , use ratatui :: { widgets :: TableState , Frame } , use std :: sync :: mpsc :: { channel , Receiver , Sender } , use std :: time :: Instant , use table :: render_accounts_layout , use update_modal :: { handle_update_key , render_update_overlay , UpdateModalAction , UpdateModalState } 
 - **Types & Enums**:
   ```rust
   pub enum AccountsOutcome

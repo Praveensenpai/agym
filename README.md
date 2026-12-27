@@ -40,7 +40,8 @@
 * 🚀 **Instant Account Switching**: Switch Antigravity accounts in <10ms without logging out.
 * 💬 **Embedded Session Explorer**: Press `[s]` or `[Tab]` inside the TUI dashboard to browse and jump directly into previous Antigravity sessions (`agy --conversation <CID>`). History opens instantly with the newest 50 sessions and lazily loads 50 more as you scroll; search loads the full index, and cached pages refresh silently after 30 seconds.
 * 📊 **Plan-Aware Quota Display**: Tracks Gemini and Claude model quota pools, hides Claude entirely when your plan does not include Claude models, and collapses the display to weekly-only when weekly quota hits `0%` (`[Gemini: X%]`, `[Gemini: 0%(W)]`, or `[Gemini: X% | Claude: Y%]`).
-* ⏳ **Next Reset Countdown**: Shows how long until each visible quota pool resets with window labels (`Gemini W: 4d 19h`, `Gemini 5h: 4h 20m · Claude 5h: 4h 05m`) directly in the dashboard.
+* ⏳ **Next Reset Countdown**: Shows both 5h and weekly reset countdowns for each visible quota pool (`Gemini 5h: 4h 20m · W: 4d 19h`, or `Gemini W: 4d 19h` when weekly hits `0%`) directly in the dashboard, marking the soonest-expiring eligible account with `★`.
+* 🎯 **Auto-Select Soonest Quota**: Run `agym auto` (with `--dry-run`, `--pool gemini|claude|any`, `--min-week`, `--min-5h`, `--refresh`, or `--json`) to switch to the account whose weekly quota resets soonest with strictly `> 1%` left in both windows. In the TUI, press `[a]` to jump to it and `[o]` to toggle sorting by soonest weekly reset.
 * 🤖 **Scriptable Quota CLI**: Run `agym quota --json` (with `--active`, `--account <query>`, `--refresh`, or `--cached-only`) to inspect quota limits from scripts or AI agents.
 * ⚡ **Non-Blocking Background Refresh**: Press `[r]` inside TUI to fetch fresh live quota metrics asynchronously with 15s debouncing.
 * ➕ **Seamless New Session Flow**: Press `[n]` inside TUI to back up your active session and log into a new account.

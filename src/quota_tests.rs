@@ -40,12 +40,13 @@ fn test_reset_countdown_uses_weekly_when_weekly_zero() {
 }
 
 #[test]
-fn test_reset_countdown_prefers_5h_when_weekly_available() {
+fn test_reset_countdown_shows_both_5h_and_weekly_when_available() {
     let q = AccountQuotaInfo {
         gemini_week_percent: Some(40),
-        gemini_week_reset: Some(future_iso(24 * 60 * 3)),
+        gemini_week_reset: Some(future_iso(24 * 60 * 3 + 120)),
         gemini_5h_reset: Some(future_iso(125)),
         claude_week_percent: Some(70),
+        claude_week_reset: Some(future_iso(24 * 60 * 2 + 60)),
         claude_window_percent: Some(90),
         claude_percent: Some(90),
         claude_5h_reset: Some(future_iso(45)),
@@ -53,7 +54,9 @@ fn test_reset_countdown_prefers_5h_when_weekly_available() {
     };
     let formatted = AccountQuotaInfo::format_next_reset(Some(&q));
     assert!(formatted.contains("Gemini 5h: "), "got: {formatted}");
-    assert!(formatted.contains("Claude 5h: "), "got: {formatted}");
+    assert!(formatted.contains(" · W: 3d "), "got: {formatted}");
+    assert!(formatted.contains(" · Claude 5h: "), "got: {formatted}");
+    assert!(formatted.contains(" · W: 2d "), "got: {formatted}");
 }
 
 #[test]
