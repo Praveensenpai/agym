@@ -16,6 +16,7 @@ struct TranscriptEntry {
     timestamp: u64,
     size_bytes: u64,
     account: String,
+    has_db: bool,
 }
 
 /// Prompt metadata extracted from one transcript file.
@@ -67,25 +68,46 @@ pub(super) fn discover_from_roots(roots: Vec<PathBuf>) -> SessionIndex {
     SessionIndex { entries }
 }
 
-/// Builds the list of brain roots across default and named profile directories.
+/// Builds the list of brain roots across named profile and default directories.
 fn transcript_roots() -> Vec<PathBuf> {
     let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/tmp"));
-    let mut roots = vec![
-        home.join(".gemini/antigravity-cli/brain"),
-        home.join(".antigravity-agent/brain"),
-    ];
+    transcript_roots_for(&home)
+}
 
+/// Builds brain roots for `home`, preferring named profiles over `~/.gemini`.
+fn transcript_roots_for(home: &Path) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
     let profiles_dir = home.join(".gemini-profiles");
-    if let Ok(entries) = fs::read_dir(&profiles_dir) {
-        for entry in entries.filter_map(|e| e.ok()) {
-            let path = entry.path();
-            if path.is_dir() {
-                roots.push(path.join("antigravity-cli/brain"));
-                roots.push(path.join("gemini/antigravity-cli/brain"));
-            }
-        }
+    let mut profile_paths: Vec<PathBuf> = fs::read_dir(&profiles_dir)
+        .ok()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok().map(|entry| entry.path()))
+        .filter(|path| path.is_dir())
+        .collect();
+    profile_paths.sort();
+
+    for path in &profile_paths {
+        roots.push(path.join("antigravity-cli/brain"));
+        roots.push(path.join("gemini/antigravity-cli/brain"));
     }
+
+    let gemini_dir = home.join(".gemini");
+    if !points_to_profile(&gemini_dir, &profiles_dir) {
+        roots.push(gemini_dir.join("antigravity-cli/brain"));
+    }
+    roots.push(home.join(".antigravity-agent/brain"));
     roots
+}
+
+/// Returns whether `gemini_dir` resolves to a directory inside `profiles_dir`.
+fn points_to_profile(gemini_dir: &Path, profiles_dir: &Path) -> bool {
+    let (Ok(gemini_real), Ok(profiles_real)) =
+        (fs::canonicalize(gemini_dir), fs::canonicalize(profiles_dir))
+    else {
+        return false;
+    };
+    gemini_real != profiles_real && gemini_real.starts_with(&profiles_real)
 }
 
 /// Collects the standard `<brain>/<cid>/.system_generated/logs/transcript.jsonl` entries.
@@ -106,30 +128,56 @@ fn collect_root_entries(root: &Path, by_cid: &mut HashMap<String, TranscriptEntr
     }
 }
 
-/// Keeps the newest discovery record for each conversation ID.
+/// Keeps the best discovery record for each conversation ID.
+///
+/// Entries backed by a `conversations/<cid>.db` file always beat transcript-only
+/// orphans. Ties break by newest transcript modification time, then named profiles
+/// over `"default"`.
 fn insert_entry(path: PathBuf, meta: &fs::Metadata, by_cid: &mut HashMap<String, TranscriptEntry>) {
     let cid = extract_cid(&path);
     if cid == "unknown" || cid == "scratch" {
         return;
     }
-    let timestamp = modified_timestamp(meta);
+    let has_db = conversation_db_exists(&path, &cid);
+    let candidate = TranscriptEntry {
+        account: account_from_path(&path),
+        timestamp: modified_timestamp(meta),
+        size_bytes: meta.len(),
+        has_db,
+        cid,
+        path,
+    };
     let should_insert = by_cid
-        .get(&cid)
-        .is_none_or(|existing| timestamp > existing.timestamp);
-    if !should_insert {
-        return;
+        .get(&candidate.cid)
+        .is_none_or(|existing| should_replace_entry(existing, &candidate));
+    if should_insert {
+        by_cid.insert(candidate.cid.clone(), candidate);
     }
-    let account = account_from_path(&path);
-    by_cid.insert(
-        cid.clone(),
-        TranscriptEntry {
-            cid,
-            path,
-            timestamp,
-            size_bytes: meta.len(),
-            account,
-        },
-    );
+}
+
+/// Returns whether `candidate` should replace `existing` for the same conversation ID.
+fn should_replace_entry(existing: &TranscriptEntry, candidate: &TranscriptEntry) -> bool {
+    let existing_named = existing.account != "default";
+    let candidate_named = candidate.account != "default";
+    (candidate.has_db, candidate.timestamp, candidate_named)
+        > (existing.has_db, existing.timestamp, existing_named)
+}
+
+/// Returns whether `<app_data_dir>/conversations/<cid>.db` exists beside `transcript_path`.
+fn conversation_db_exists(transcript_path: &Path, cid: &str) -> bool {
+    let Some(brain_dir) = transcript_path
+        .ancestors()
+        .find(|p| p.file_name().is_some_and(|n| n == "brain"))
+    else {
+        return false;
+    };
+    let Some(app_data_dir) = brain_dir.parent() else {
+        return false;
+    };
+    app_data_dir
+        .join("conversations")
+        .join(format!("{cid}.db"))
+        .is_file()
 }
 
 /// Extracts the modification timestamp in seconds, defaulting to zero on errors.
@@ -214,19 +262,9 @@ fn parse_transcript(path: &Path) -> Option<ParsedTranscript> {
     Some(build_parsed(line_count, raw_prompt))
 }
 
-/// Parses transcript JSONL content already held in memory (used by unit tests).
 #[cfg(test)]
-fn parse_transcript_content(content: &str) -> ParsedTranscript {
-    let mut line_count = 0;
-    let mut raw_prompt = None;
-    for line in content.lines() {
-        line_count += 1;
-        if raw_prompt.is_none() && is_prompt_line(line) {
-            raw_prompt = extract_prompt_from_line(line);
-        }
-    }
-    build_parsed(line_count, raw_prompt)
-}
+#[path = "scan_tests.rs"]
+mod tests;
 
 /// Returns whether a JSONL line may contain a user prompt.
 fn is_prompt_line(line: &str) -> bool {
@@ -285,103 +323,4 @@ fn extract_cid(path: &Path) -> String {
             is_uuid(name).then(|| name.to_string())
         })
         .unwrap_or_else(|| "unknown".to_string())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn write_transcript(root: &Path, cid: &str, prompt: &str) -> PathBuf {
-        let logs = root.join(cid).join(".system_generated/logs");
-        fs::create_dir_all(&logs).unwrap();
-        let path = logs.join("transcript.jsonl");
-        let line = format!("{{\"type\":\"USER_INPUT\",\"content\":\"{prompt}\"}}\n");
-        fs::write(&path, line).unwrap();
-        path
-    }
-
-    fn temp_root(tag: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("agym_scan_{tag}_{}", std::process::id()))
-    }
-
-    #[test]
-    fn test_parse_transcript_content_uses_first_meaningful_prompt() {
-        let content = concat!(
-            "{\"type\":\"USER_INPUT\",\"content\":\"<USER_REQUEST>\\nFirst prompt\\n</USER_REQUEST>\"}\n",
-            "{\"type\":\"PLANNER_RESPONSE\",\"content\":\"ignored\"}\n",
-            "{\"type\":\"USER_INPUT\",\"content\":\"Second prompt\"}\n",
-        );
-        let parsed = parse_transcript_content(content);
-        assert_eq!(parsed.line_count, 3);
-        assert_eq!(parsed.summary, "First prompt");
-        assert_eq!(parsed.full_prompt, "First prompt");
-    }
-
-    #[test]
-    fn test_parse_transcript_content_defaults_to_new_conversation() {
-        let parsed = parse_transcript_content("{\"type\":\"PLANNER_RESPONSE\"}\n");
-        assert_eq!(parsed.line_count, 1);
-        assert_eq!(parsed.summary, "New Conversation");
-        assert_eq!(parsed.full_prompt, "New Conversation");
-    }
-
-    #[test]
-    fn test_extract_cid_from_transcript_path() {
-        let path = Path::new(
-            "/home/user/.gemini-profiles/gtandel285/antigravity-cli/brain/4e83d68b-7901-4753-ad37-34ff215a3297/.system_generated/logs/transcript.jsonl",
-        );
-        assert_eq!(extract_cid(path), "4e83d68b-7901-4753-ad37-34ff215a3297");
-
-        let bogus = Path::new(
-            "/home/user/.gemini/brain/not-a-uuid-at-all-just-36-chars-long/.system_generated/logs/transcript.jsonl",
-        );
-        assert_eq!(extract_cid(bogus), "unknown");
-    }
-
-    #[test]
-    fn test_collect_root_entries_standard_layout() {
-        let root = temp_root("layout");
-        let _ = fs::remove_dir_all(&root);
-        let cid = "4e83d68b-7901-4753-ad37-34ff215a3297";
-        write_transcript(&root, cid, "Hello");
-
-        let mut entries = HashMap::new();
-        collect_root_entries(&root, &mut entries);
-        assert_eq!(entries.len(), 1);
-        let entry = entries.values().next().unwrap();
-        assert!(entry.path.ends_with("transcript.jsonl"));
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn test_discover_dedupes_by_cid_and_loads_pages_lazily() {
-        let root_a = temp_root("dedupe_a");
-        let root_b = temp_root("dedupe_b");
-        let _ = fs::remove_dir_all(&root_a);
-        let _ = fs::remove_dir_all(&root_b);
-        let cid_one = "4e83d68b-7901-4753-ad37-34ff215a3297";
-        let cid_two = "6f94e79c-8a12-4864-be48-450326b43a08";
-        let first = write_transcript(&root_a, cid_one, "First prompt");
-        let second = write_transcript(&root_a, cid_two, "Second prompt");
-        let dup_logs = root_b.join(cid_one).join(".system_generated/logs");
-        fs::create_dir_all(&dup_logs).unwrap();
-        fs::hard_link(&first, dup_logs.join("transcript.jsonl")).unwrap();
-        let _ = second;
-
-        let index = discover_from_roots(vec![root_a.clone(), root_b.clone()]);
-        assert_eq!(index.len(), 2);
-        let (loaded, page) = index.load_range(0, 1);
-        assert_eq!(loaded, 1);
-        assert_eq!(page.len(), 1);
-        let (loaded, page) = index.load_range(1, 1);
-        assert_eq!(loaded, 1);
-        assert_eq!(page.len(), 1);
-        assert!(page[0].summary == "First prompt" || page[0].summary == "Second prompt");
-
-        let (loaded, page) = index.load_range(5, 10);
-        assert_eq!(loaded, 0);
-        assert!(page.is_empty());
-        let _ = fs::remove_dir_all(&root_a);
-        let _ = fs::remove_dir_all(&root_b);
-    }
 }

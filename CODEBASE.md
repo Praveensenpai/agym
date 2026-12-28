@@ -187,7 +187,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn import_conversation (account : & str , cid : & str) -> Result < String >
   ```
 
-### `src/session/scan.rs` (Role: general, Lines: 387)
+### `src/session/scan.rs` (Role: general, Lines: 326)
 - **Responsibility**: Core general logic in src/session/scan.rs
 - **Imports**: use super :: { account_from_path , clean_user_text , sanitize_summary , SessionInfo } , use chrono :: { DateTime , Local } , use serde_json :: Value , use std :: collections :: HashMap , use std :: fs , use std :: io :: { BufRead , BufReader } , use std :: path :: { Path , PathBuf } , use std :: time :: UNIX_EPOCH 
 - **Types & Enums**:
@@ -200,6 +200,10 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn load_range (& self , start : usize , count : usize) -> (usize , Vec < SessionInfo >)
   fn discover_sessions () -> SessionIndex
   ```
+
+### `src/session/scan_tests.rs` (Role: general, Lines: 160)
+- **Responsibility**: Core general logic in src/session/scan_tests.rs
+- **Imports**: use super :: * 
 
 ### `src/session/store.rs` (Role: general, Lines: 180)
 - **Responsibility**: Core general logic in src/session/store.rs
