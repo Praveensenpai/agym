@@ -1,7 +1,10 @@
 //! Lazy session store with 50-item pages and a 30-second refresh TTL.
 
 use super::scan::SessionIndex;
+use super::search::MatchTier;
 use super::SessionInfo;
+use std::collections::HashMap;
+use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -30,6 +33,21 @@ pub struct PageResult {
     start: usize,
     entries_loaded: usize,
     sessions: Vec<SessionInfo>,
+}
+
+/// Background request to scan transcript bodies for a search query.
+pub struct SearchRequest {
+    index: Arc<SessionIndex>,
+    pub query: String,
+    pub generation: u64,
+    cancel_gen: Arc<AtomicU64>,
+}
+
+/// Full-conversation search results produced by a `SearchRequest`.
+pub struct SearchResult {
+    pub query: String,
+    pub generation: u64,
+    pub hits: HashMap<String, MatchTier>,
 }
 
 impl SessionStore {
@@ -74,6 +92,21 @@ impl SessionStore {
     /// Builds a request for all remaining entries, used by search.
     pub fn load_all_request(&self) -> Option<PageRequest> {
         self.make_request(usize::MAX)
+    }
+
+    /// Builds a background full-conversation search request over the discovered index.
+    pub fn search_request(
+        &self,
+        query: &str,
+        generation: u64,
+        cancel_gen: Arc<AtomicU64>,
+    ) -> SearchRequest {
+        SearchRequest {
+            index: Arc::clone(&self.index),
+            query: query.trim().to_string(),
+            generation,
+            cancel_gen,
+        }
     }
 
     /// Creates a page request when entries remain after `next_entry`.
@@ -126,6 +159,20 @@ impl PageRequest {
             start: self.start,
             entries_loaded,
             sessions,
+        }
+    }
+}
+
+impl SearchRequest {
+    /// Scans all discovered transcripts for `self.query` on the calling worker.
+    pub fn run(self) -> SearchResult {
+        let hits = self
+            .index
+            .search_transcripts(&self.query, &self.cancel_gen, self.generation);
+        SearchResult {
+            query: self.query,
+            generation: self.generation,
+            hits,
         }
     }
 }

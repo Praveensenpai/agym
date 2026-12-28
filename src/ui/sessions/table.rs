@@ -3,8 +3,10 @@
 use super::SessionsApp;
 use crate::session::SessionInfo;
 use crate::ui::widgets::{
-    format_bytes, format_session_detail, format_sessions_header, style_header, style_selected,
-    style_warning, TITLE_SESSION_DETAIL,
+    format_bytes, format_session_detail, format_sessions_header, style_dimmed, style_header,
+    style_selected, style_warning, HELP_SESSIONS_CONFIRM, HELP_SESSIONS_DEFAULT,
+    HELP_SESSIONS_LOADING_ALL, HELP_SESSIONS_LOADING_MORE, HELP_SESSIONS_REFRESHING,
+    HELP_SESSIONS_SCANNING, HELP_SESSIONS_SEARCHING, TITLE_SESSION_DETAIL,
 };
 use ratatui::{
     layout::{Constraint, Direction, Layout},
@@ -19,7 +21,14 @@ pub fn render_table(
     chunks: &[ratatui::layout::Rect],
     filtered_indices: &[usize],
 ) {
-    let header = Paragraph::new(format_sessions_header(filtered_indices.len(), &app.filter))
+    let mut title = format_sessions_header(filtered_indices.len(), &app.filter);
+    let sort_label = if app.filter.trim().is_empty() {
+        app.sort_mode.label().to_string()
+    } else {
+        format!("Relevance ({})", app.sort_mode.label())
+    };
+    title.push_str(&format!(" | Sort: {sort_label}"));
+    let header = Paragraph::new(title)
         .style(style_header())
         .block(Block::default().borders(Borders::ALL));
     frame.render_widget(header, chunks[0]);
@@ -59,6 +68,8 @@ fn build_rows(app: &SessionsApp, filtered_indices: &[usize]) -> Vec<Row<'static>
     if filtered_indices.is_empty() {
         let message = if app.is_initial_loading() {
             "Scanning sessions..."
+        } else if app.is_searching_transcripts() {
+            "Searching inside conversations..."
         } else if app.is_loading_all() {
             "Loading all sessions for search..."
         } else if app.sessions().is_empty() {
@@ -142,4 +153,60 @@ pub fn layout_chunks(frame: &Frame, show_detail: bool) -> std::rc::Rc<[ratatui::
         .direction(Direction::Vertical)
         .constraints(constraints)
         .split(frame.area())
+}
+
+/// Renders the footer status bar for the current session view state.
+pub fn render_footer(app: &SessionsApp, frame: &mut Frame, area: ratatui::layout::Rect) {
+    let status = status_text(app);
+    let style = if status_is_warning(app) && app.pending_switch.is_none() && !app.searching {
+        style_warning()
+    } else {
+        style_dimmed()
+    };
+    let footer = Paragraph::new(status)
+        .style(style)
+        .block(Block::default().borders(Borders::ALL));
+    frame.render_widget(footer, area);
+}
+
+/// Returns the footer status message for the current app state.
+fn status_text(app: &SessionsApp) -> String {
+    if app.pending_switch.is_some() {
+        return HELP_SESSIONS_CONFIRM.to_string();
+    }
+    if app.searching {
+        let suffix = if app.is_searching_transcripts() {
+            " (searching conversations...)"
+        } else if app.is_loading_all() {
+            " (loading all sessions...)"
+        } else {
+            ""
+        };
+        return format!(
+            " Search: {} (Press Enter to confirm, Esc to clear){suffix}",
+            app.filter
+        );
+    }
+    if app.is_initial_loading() {
+        HELP_SESSIONS_SCANNING.to_string()
+    } else if app.is_searching_transcripts() {
+        HELP_SESSIONS_SEARCHING.to_string()
+    } else if app.is_loading_all() {
+        HELP_SESSIONS_LOADING_ALL.to_string()
+    } else if app.is_refreshing() {
+        HELP_SESSIONS_REFRESHING.to_string()
+    } else if app.is_loading_more() {
+        HELP_SESSIONS_LOADING_MORE.to_string()
+    } else {
+        HELP_SESSIONS_DEFAULT.to_string()
+    }
+}
+
+/// Returns whether the footer should use warning styling for active background work.
+fn status_is_warning(app: &SessionsApp) -> bool {
+    app.is_initial_loading()
+        || app.is_searching_transcripts()
+        || app.is_loading_all()
+        || app.is_refreshing()
+        || app.is_loading_more()
 }

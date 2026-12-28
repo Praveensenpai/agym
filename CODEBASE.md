@@ -187,9 +187,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn import_conversation (account : & str , cid : & str) -> Result < String >
   ```
 
-### `src/session/scan.rs` (Role: general, Lines: 326)
+### `src/session/scan.rs` (Role: general, Lines: 352)
 - **Responsibility**: Core general logic in src/session/scan.rs
-- **Imports**: use super :: { account_from_path , clean_user_text , sanitize_summary , SessionInfo } , use chrono :: { DateTime , Local } , use serde_json :: Value , use std :: collections :: HashMap , use std :: fs , use std :: io :: { BufRead , BufReader } , use std :: path :: { Path , PathBuf } , use std :: time :: UNIX_EPOCH 
+- **Imports**: use super :: search :: { search_entries , MatchTier } , use super :: { account_from_path , clean_user_text , sanitize_summary , SessionInfo } , use chrono :: { DateTime , Local } , use serde_json :: Value , use std :: collections :: HashMap , use std :: fs , use std :: io :: { BufRead , BufReader } , use std :: path :: { Path , PathBuf } , use std :: sync :: atomic :: AtomicU64 , use std :: time :: UNIX_EPOCH 
 - **Types & Enums**:
   ```rust
   pub struct SessionIndex
@@ -198,6 +198,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   ```rust
   fn len (& self) -> usize
   fn load_range (& self , start : usize , count : usize) -> (usize , Vec < SessionInfo >)
+  fn search_transcripts (& self , query : & str , cancel_gen : & AtomicU64 , generation : u64 ,) -> HashMap < String , MatchTier >
   fn discover_sessions () -> SessionIndex
   ```
 
@@ -205,14 +206,37 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/session/scan_tests.rs
 - **Imports**: use super :: * 
 
-### `src/session/store.rs` (Role: general, Lines: 180)
+### `src/session/search.rs` (Role: general, Lines: 375)
+- **Responsibility**: Core general logic in src/session/search.rs
+- **Imports**: use super :: scan :: { worker_count , TranscriptEntry } , use super :: SessionInfo , use serde_json :: Value , use std :: cmp :: Ordering , use std :: collections :: HashMap , use std :: fs :: File , use std :: io :: { BufRead , BufReader } , use std :: path :: Path , use std :: sync :: atomic :: { AtomicU64 , Ordering as AtomicOrdering } 
+- **Types & Enums**:
+  ```rust
+  pub enum MatchTier
+  pub enum SessionSortMode
+  pub struct RankInput
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn next (self) -> Self
+  fn label (self) -> & 'static str
+  fn compare (self , a : & SessionInfo , b : & SessionInfo) -> Ordering
+  fn rank_session_indices (sessions : & [SessionInfo] , input : & RankInput < '_ >) -> Vec < usize >
+  ```
+
+### `src/session/search_tests.rs` (Role: general, Lines: 169)
+- **Responsibility**: Core general logic in src/session/search_tests.rs
+- **Imports**: use super :: * , use std :: fs , use std :: path :: PathBuf , use std :: time :: { SystemTime , UNIX_EPOCH } 
+
+### `src/session/store.rs` (Role: general, Lines: 227)
 - **Responsibility**: Core general logic in src/session/store.rs
-- **Imports**: use super :: scan :: SessionIndex , use super :: SessionInfo , use std :: sync :: Arc , use std :: time :: { Duration , Instant } 
+- **Imports**: use super :: scan :: SessionIndex , use super :: search :: MatchTier , use super :: SessionInfo , use std :: collections :: HashMap , use std :: sync :: atomic :: AtomicU64 , use std :: sync :: Arc , use std :: time :: { Duration , Instant } 
 - **Types & Enums**:
   ```rust
   pub struct SessionStore
   pub struct PageRequest
   pub struct PageResult
+  pub struct SearchRequest
+  pub struct SearchResult
   ```
 - **Public Functions & Signatures**:
   ```rust
@@ -223,13 +247,15 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn is_stale (& self) -> bool
   fn next_page_request (& self) -> Option < PageRequest >
   fn load_all_request (& self) -> Option < PageRequest >
+  fn search_request (& self , query : & str , generation : u64 , cancel_gen : Arc < AtomicU64 > ,) -> SearchRequest
   fn apply_page (& mut self , result : PageResult)
   fn load (self) -> PageResult
+  fn run (self) -> SearchResult
   ```
 
-### `src/session.rs` (Role: general, Lines: 172)
+### `src/session.rs` (Role: general, Lines: 174)
 - **Responsibility**: Core general logic in src/session.rs
-- **Imports**: pub use import :: import_conversation , pub use store :: { PageRequest , PageResult , SessionStore } 
+- **Imports**: pub use import :: import_conversation , pub use search :: { rank_session_indices , MatchTier , RankInput , SessionSortMode } , pub use store :: { PageRequest , PageResult , SearchResult , SessionStore } 
 - **Types & Enums**:
   ```rust
   pub struct SessionInfo
@@ -327,19 +353,40 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn poll (& mut self , store : & mut Option < SessionStore >) -> LoadUpdate
   ```
 
-### `src/ui/sessions/table.rs` (Role: tui, Lines: 145)
+### `src/ui/sessions/search_worker.rs` (Role: tui, Lines: 186)
+- **Responsibility**: Core tui logic in src/ui/sessions/search_worker.rs
+- **Imports**: use crate :: session :: { MatchTier , SearchResult , SessionStore } , use std :: collections :: HashMap , use std :: sync :: atomic :: { AtomicU64 , Ordering } , use std :: sync :: mpsc :: { channel , Receiver , TryRecvError } , use std :: sync :: Arc , use std :: time :: { Duration , Instant } 
+- **Types & Enums**:
+  ```rust
+  pub struct SessionSearchWorker
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn new () -> Self
+  fn schedule (& mut self , query : & str)
+  fn trigger_now (& mut self , query : & str , store : & Option < SessionStore >)
+  fn clear (& mut self)
+  fn is_searching (& self) -> bool
+  fn needs_query (& self , query : & str) -> bool
+  fn hits_for (& self , query : & str) -> Option < & HashMap < String , MatchTier > >
+  fn poll (& mut self , store : & Option < SessionStore >)
+  fn on_store_replaced (& mut self , query : & str , store : & Option < SessionStore >)
+  ```
+
+### `src/ui/sessions/table.rs` (Role: tui, Lines: 212)
 - **Responsibility**: Core tui logic in src/ui/sessions/table.rs
-- **Imports**: use super :: SessionsApp , use crate :: session :: SessionInfo , use crate :: ui :: widgets :: { format_bytes , format_session_detail , format_sessions_header , style_header , style_selected , style_warning , TITLE_SESSION_DETAIL , } , use ratatui :: { layout :: { Constraint , Direction , Layout } , widgets :: { Block , Borders , Paragraph , Row , Table , Wrap } , Frame , } 
+- **Imports**: use super :: SessionsApp , use crate :: session :: SessionInfo , use crate :: ui :: widgets :: { format_bytes , format_session_detail , format_sessions_header , style_dimmed , style_header , style_selected , style_warning , HELP_SESSIONS_CONFIRM , HELP_SESSIONS_DEFAULT , HELP_SESSIONS_LOADING_ALL , HELP_SESSIONS_LOADING_MORE , HELP_SESSIONS_REFRESHING , HELP_SESSIONS_SCANNING , HELP_SESSIONS_SEARCHING , TITLE_SESSION_DETAIL , } , use ratatui :: { layout :: { Constraint , Direction , Layout } , widgets :: { Block , Borders , Paragraph , Row , Table , Wrap } , Frame , } 
 - **Public Functions & Signatures**:
   ```rust
   fn render_table (app : & mut SessionsApp , frame : & mut Frame , chunks : & [ratatui :: layout :: Rect] , filtered_indices : & [usize] ,)
   fn render_detail_pane (app : & SessionsApp , frame : & mut Frame , chunks : & [ratatui :: layout :: Rect] , filtered_indices : & [usize] ,) -> usize
   fn layout_chunks (frame : & Frame , show_detail : bool) -> std :: rc :: Rc < [ratatui :: layout :: Rect] >
+  fn render_footer (app : & SessionsApp , frame : & mut Frame , area : ratatui :: layout :: Rect)
   ```
 
-### `src/ui/sessions.rs` (Role: tui, Lines: 377)
+### `src/ui/sessions.rs` (Role: tui, Lines: 382)
 - **Responsibility**: Core tui logic in src/ui/sessions.rs
-- **Imports**: pub (super) use launch :: { copy_and_resume , launch_agy_conversation } , use loader :: { LoadUpdate , SessionLoader } , use crate :: account :: { current_active_email , email_prefix } , use crate :: session :: { SessionInfo , SessionStore } , use crate :: ui :: widgets :: { filter_session_indices , next_index , prev_index , style_dimmed , style_warning , EVENT_POLL_TIMEOUT , HELP_SESSIONS_CONFIRM , HELP_SESSIONS_DEFAULT , HELP_SESSIONS_LOADING_ALL , HELP_SESSIONS_LOADING_MORE , HELP_SESSIONS_REFRESHING , HELP_SESSIONS_SCANNING , } , use crate :: ui :: TerminalGuard , use anyhow :: Result , use crossterm :: event :: { self , Event , KeyCode , KeyEvent , KeyModifiers } , use ratatui :: { widgets :: { Block , Borders , Paragraph , TableState } , Frame , } 
+- **Imports**: pub (super) use launch :: { copy_and_resume , launch_agy_conversation } , use loader :: { LoadUpdate , SessionLoader } , use search_worker :: SessionSearchWorker , use crate :: account :: { current_active_email , email_prefix } , use crate :: session :: { rank_session_indices , RankInput , SessionInfo , SessionSortMode , SessionStore } , use crate :: ui :: widgets :: { filter_session_indices , next_index , prev_index , EVENT_POLL_TIMEOUT } , use crate :: ui :: TerminalGuard , use anyhow :: Result , use crossterm :: event :: { self , Event , KeyCode , KeyEvent , KeyModifiers } , use ratatui :: { widgets :: TableState , Frame } 
 - **Types & Enums**:
   ```rust
   pub enum SessionsOutcome
@@ -351,12 +398,14 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn new () -> Self
   fn on_enter (& mut self)
   fn sessions (& self) -> & [SessionInfo]
+  fn filtered_indices (& self) -> Vec < usize >
   fn poll_background (& mut self)
   fn normalize_selection (& mut self , total : usize)
   fn is_initial_loading (& self) -> bool
   fn is_refreshing (& self) -> bool
   fn is_loading_more (& self) -> bool
   fn is_loading_all (& self) -> bool
+  fn is_searching_transcripts (& self) -> bool
   fn active_account () -> String
   fn handle_key (& mut self , key : KeyEvent , filtered_indices : & [usize] ,) -> Option < SessionsOutcome >
   fn render (& mut self , frame : & mut Frame , filtered_indices : & [usize])
@@ -379,7 +428,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn format_quota_badge (quota : Option < & AccountQuotaInfo >) -> String
   ```
 
-### `src/ui/widgets.rs` (Role: tui, Lines: 351)
+### `src/ui/widgets.rs` (Role: tui, Lines: 356)
 - **Responsibility**: Core tui logic in src/ui/widgets.rs
 - **Imports**: use crate :: account :: AccountInfo , use crate :: quota :: AccountQuotaInfo , use crate :: session :: SessionInfo , use ratatui :: style :: { Color , Modifier , Style } , use ratatui :: text :: { Line , Span } , use std :: time :: Duration , pub use quota :: { format_quota_badge , format_quota_cell_line } , pub use crate :: session :: format_bytes 
 - **Public Functions & Signatures**:

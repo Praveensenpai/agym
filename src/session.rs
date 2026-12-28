@@ -2,10 +2,12 @@
 
 mod import;
 mod scan;
+pub mod search;
 pub mod store;
 
 pub use import::import_conversation;
-pub use store::{PageRequest, PageResult, SessionStore};
+pub use search::{rank_session_indices, MatchTier, RankInput, SessionSortMode};
+pub use store::{PageRequest, PageResult, SearchResult, SessionStore};
 
 /// Represents summary metadata for a previously recorded conversation session.
 #[derive(Debug, Clone)]

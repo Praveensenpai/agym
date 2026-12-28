@@ -1,5 +1,6 @@
 //! Lazy transcript discovery and metadata extraction for the Session Explorer.
 
+use super::search::{search_entries, MatchTier};
 use super::{account_from_path, clean_user_text, sanitize_summary, SessionInfo};
 use chrono::{DateTime, Local};
 use serde_json::Value;
@@ -7,16 +8,31 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicU64;
 use std::time::UNIX_EPOCH;
 
 /// One deduplicated transcript entry discovered without reading its contents.
-struct TranscriptEntry {
-    cid: String,
-    path: PathBuf,
+pub(super) struct TranscriptEntry {
+    pub(super) cid: String,
+    pub(super) path: PathBuf,
     timestamp: u64,
     size_bytes: u64,
     account: String,
     has_db: bool,
+}
+
+#[cfg(test)]
+impl TranscriptEntry {
+    pub(super) fn for_test(cid: &str, path: PathBuf) -> Self {
+        Self {
+            cid: cid.to_string(),
+            path,
+            timestamp: 0,
+            size_bytes: 0,
+            account: "default".to_string(),
+            has_db: true,
+        }
+    }
 }
 
 /// Prompt metadata extracted from one transcript file.
@@ -45,6 +61,16 @@ impl SessionIndex {
         let end = start.saturating_add(count).min(self.entries.len());
         let slice = &self.entries[start..end];
         (slice.len(), parse_entries(slice))
+    }
+
+    /// Searches all discovered transcript files for `query`.
+    pub fn search_transcripts(
+        &self,
+        query: &str,
+        cancel_gen: &AtomicU64,
+        generation: u64,
+    ) -> HashMap<String, MatchTier> {
+        search_entries(&self.entries, query, cancel_gen, generation)
     }
 }
 
@@ -211,7 +237,7 @@ fn parse_entries(entries: &[TranscriptEntry]) -> Vec<SessionInfo> {
 }
 
 /// Chooses a bounded worker count for the available CPU cores and workload.
-fn worker_count(item_count: usize) -> usize {
+pub(super) fn worker_count(item_count: usize) -> usize {
     if item_count <= 1 {
         return 1;
     }

@@ -35,7 +35,10 @@ pub const HELP_ACCOUNTS_REFRESHING: &str =
 pub const HELP_ACCOUNTS_ALREADY_RUNNING: &str = " ⏳ Refresh is already running in background...";
 /// Default shortcuts help text for the Session Explorer view.
 pub const HELP_SESSIONS_DEFAULT: &str =
-    " [Enter] Resume | [Space/v] Toggle Preview | [a] Accounts | [/] Filter | [q] Quit";
+    " [Enter] Resume | [Space/v] Preview | [o] Sort | [a] Accounts | [/] Filter | [q] Quit";
+/// Help text shown while searching inside full conversation transcripts.
+pub const HELP_SESSIONS_SEARCHING: &str =
+    " Searching inside conversations... | [a] Accounts | [Esc] Clear | [q] Quit";
 /// Help text shown while the transcript scan is still running in the background.
 pub const HELP_SESSIONS_SCANNING: &str =
     " Scanning saved sessions in background... | [a] Accounts | [q] Quit";
@@ -156,7 +159,7 @@ pub fn filter_account_indices(accounts: &[AccountInfo], query: &str) -> Vec<usiz
         .collect()
 }
 
-/// Filters a list of sessions returning the indices of sessions matching CID, short CID, or summary.
+/// Filters a list of sessions returning the indices matching CID, account, summary, or prompt.
 #[must_use]
 pub fn filter_session_indices(sessions: &[SessionInfo], query: &str) -> Vec<usize> {
     sessions
@@ -165,7 +168,9 @@ pub fn filter_session_indices(sessions: &[SessionInfo], query: &str) -> Vec<usiz
         .filter_map(|(idx, s)| {
             if matches_filter(query, &s.cid)
                 || matches_filter(query, &s.short_cid)
+                || matches_filter(query, &s.account)
                 || matches_filter(query, &s.summary)
+                || matches_filter(query, &s.full_prompt)
             {
                 Some(idx)
             } else {
