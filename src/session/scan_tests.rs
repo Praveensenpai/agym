@@ -131,6 +131,55 @@ fn test_discover_prefers_profile_with_db_over_newer_orphan() {
     let (_, sessions) = index.load_range(0, 10);
     assert_eq!(sessions[0].account, "ptandel755");
     assert_eq!(sessions[0].summary, "Owner prompt");
+    assert_eq!(sessions[0].line_count, 2);
+
+    let cancel = AtomicU64::new(1);
+    let hits = index.search_transcripts("Orphan prompt", &cancel, 1);
+    assert_eq!(hits.get(cid), Some(&MatchTier::UserMessage));
+    let _ = fs::remove_dir_all(&home);
+}
+
+#[test]
+fn test_discover_retains_continuation_timestamp_and_size_without_doubling_hardlinks() {
+    let home = temp_root("continuation_merge");
+    let _ = fs::remove_dir_all(&home);
+    let cid = "6acb732d-b463-4094-84b1-3e37019ac7b3";
+
+    let owner_app = home.join(".gemini-profiles/ptandel755/antigravity-cli");
+    let cont_app = home.join(".gemini-profiles/pvnt20/antigravity-cli");
+    let dup_app = home.join(".gemini-profiles/gtandel285/antigravity-cli");
+
+    let owner_path = write_transcript(&owner_app.join("brain"), cid, "Initial prompt");
+    write_conversation_db(&owner_app, cid);
+    let owner_size = fs::metadata(&owner_path).expect("owner meta").len();
+
+    let dup_logs = dup_app
+        .join("brain")
+        .join(cid)
+        .join(".system_generated/logs");
+    fs::create_dir_all(&dup_logs).expect("create dup logs");
+    fs::hard_link(&owner_path, dup_logs.join("transcript.jsonl")).expect("hardlink owner");
+
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let cont_path = write_transcript(&cont_app.join("brain"), cid, "Continuation urushi");
+    let cont_meta = fs::metadata(&cont_path).expect("cont meta");
+    let cont_ts = modified_timestamp(&cont_meta);
+
+    let index = discover_from_roots(vec![
+        owner_app.join("brain"),
+        dup_app.join("brain"),
+        cont_app.join("brain"),
+    ]);
+    assert_eq!(index.len(), 1);
+    let (_, sessions) = index.load_range(0, 10);
+    assert_eq!(sessions[0].account, "ptandel755");
+    assert_eq!(sessions[0].size_bytes, owner_size + cont_meta.len());
+    assert_eq!(sessions[0].line_count, 2);
+    assert_eq!(sessions[0].timestamp, cont_ts);
+
+    let cancel = AtomicU64::new(3);
+    let hits = index.search_transcripts("urushi", &cancel, 3);
+    assert_eq!(hits.get(cid), Some(&MatchTier::UserMessage));
     let _ = fs::remove_dir_all(&home);
 }
 

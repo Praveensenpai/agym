@@ -7,6 +7,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::fs;
 use std::io::{BufRead, BufReader};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU64;
 use std::time::UNIX_EPOCH;
@@ -15,23 +16,38 @@ use std::time::UNIX_EPOCH;
 pub(super) struct TranscriptEntry {
     pub(super) cid: String,
     pub(super) path: PathBuf,
+    pub(super) extra_paths: Vec<PathBuf>,
+    file_ids: Vec<(u64, u64)>,
     timestamp: u64,
     size_bytes: u64,
     account: String,
     has_db: bool,
 }
 
-#[cfg(test)]
 impl TranscriptEntry {
+    /// Iterates over the primary transcript path and any continuation segments.
+    pub(super) fn all_paths(&self) -> impl Iterator<Item = &Path> {
+        std::iter::once(self.path.as_path()).chain(self.extra_paths.iter().map(PathBuf::as_path))
+    }
+
+    #[cfg(test)]
     pub(super) fn for_test(cid: &str, path: PathBuf) -> Self {
         Self {
             cid: cid.to_string(),
             path,
+            extra_paths: Vec::new(),
+            file_ids: Vec::new(),
             timestamp: 0,
             size_bytes: 0,
             account: "default".to_string(),
             has_db: true,
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_extra_paths(mut self, paths: Vec<PathBuf>) -> Self {
+        self.extra_paths = paths;
+        self
     }
 }
 
@@ -154,30 +170,48 @@ fn collect_root_entries(root: &Path, by_cid: &mut HashMap<String, TranscriptEntr
     }
 }
 
-/// Keeps the best discovery record for each conversation ID.
-///
-/// Entries backed by a `conversations/<cid>.db` file always beat transcript-only
-/// orphans. Ties break by newest transcript modification time, then named profiles
-/// over `"default"`.
+/// Keeps the DB-owning profile as primary and retains distinct continuation segments.
 fn insert_entry(path: PathBuf, meta: &fs::Metadata, by_cid: &mut HashMap<String, TranscriptEntry>) {
     let cid = extract_cid(&path);
     if cid == "unknown" || cid == "scratch" {
         return;
     }
-    let has_db = conversation_db_exists(&path, &cid);
+    let file_id = (meta.dev(), meta.ino());
     let candidate = TranscriptEntry {
         account: account_from_path(&path),
+        has_db: conversation_db_exists(&path, &cid),
         timestamp: modified_timestamp(meta),
         size_bytes: meta.len(),
-        has_db,
+        extra_paths: Vec::new(),
+        file_ids: vec![file_id],
         cid,
         path,
     };
-    let should_insert = by_cid
-        .get(&candidate.cid)
-        .is_none_or(|existing| should_replace_entry(existing, &candidate));
-    if should_insert {
+    let Some(existing) = by_cid.get_mut(&candidate.cid) else {
         by_cid.insert(candidate.cid.clone(), candidate);
+        return;
+    };
+    merge_entry(existing, candidate, file_id);
+}
+
+/// Merges a duplicate-CID transcript without double-counting hardlinks or losing segments.
+fn merge_entry(existing: &mut TranscriptEntry, candidate: TranscriptEntry, file_id: (u64, u64)) {
+    let is_new_file = !existing.file_ids.contains(&file_id);
+    let replace_primary = should_replace_entry(existing, &candidate);
+    if is_new_file {
+        existing.file_ids.push(file_id);
+        existing.size_bytes = existing.size_bytes.saturating_add(candidate.size_bytes);
+        existing.timestamp = existing.timestamp.max(candidate.timestamp);
+    }
+    if replace_primary {
+        let old_path = std::mem::replace(&mut existing.path, candidate.path);
+        existing.account = candidate.account;
+        existing.has_db = candidate.has_db;
+        if is_new_file {
+            existing.extra_paths.push(old_path);
+        }
+    } else if is_new_file {
+        existing.extra_paths.push(candidate.path);
     }
 }
 
@@ -253,9 +287,19 @@ fn parse_entry_batch(batch: &[TranscriptEntry]) -> Vec<SessionInfo> {
     batch.iter().filter_map(parse_entry).collect()
 }
 
-/// Builds a `SessionInfo` for one discovered entry.
+/// Builds a `SessionInfo` for one discovered entry, summing distinct segment line counts.
 fn parse_entry(entry: &TranscriptEntry) -> Option<SessionInfo> {
-    let parsed = parse_transcript(&entry.path)?;
+    let mut parsed = parse_transcript(&entry.path)?;
+    for extra in &entry.extra_paths {
+        let Some(other) = parse_transcript(extra) else {
+            continue;
+        };
+        parsed.line_count = parsed.line_count.saturating_add(other.line_count);
+        if parsed.summary == "New Conversation" && other.summary != "New Conversation" {
+            parsed.summary = other.summary;
+            parsed.full_prompt = other.full_prompt;
+        }
+    }
     let short_cid = entry.cid.get(..8).unwrap_or(&entry.cid).to_string();
     Some(SessionInfo {
         cid: entry.cid.clone(),

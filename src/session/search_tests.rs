@@ -157,6 +157,31 @@ fn test_search_entries_finds_body_and_upgrades_to_user_message() {
 }
 
 #[test]
+fn test_search_entries_scans_extra_continuation_paths_for_best_tier() {
+    let dir = temp_dir("extra_paths");
+    let owner_path = dir.join("owner.jsonl");
+    let cont_path = dir.join("continuation.jsonl");
+    fs::write(
+        &owner_path,
+        "{\"type\":\"PLANNER_RESPONSE\",\"content\":\"mentions urushi once\"}\n",
+    )
+    .expect("write owner");
+    fs::write(
+        &cont_path,
+        "{\"type\":\"USER_INPUT\",\"content\":\"yes urushi\"}\n",
+    )
+    .expect("write continuation");
+
+    let entry =
+        TranscriptEntry::for_test("cid-split", owner_path).with_extra_paths(vec![cont_path]);
+    let cancel = AtomicU64::new(9);
+    let hits = search_entries(&[entry], "urushi", &cancel, 9);
+    assert_eq!(hits.get("cid-split"), Some(&MatchTier::UserMessage));
+
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
 fn test_sort_mode_cycle_and_labels() {
     let mut mode = SessionSortMode::Date;
     let mut labels = Vec::new();

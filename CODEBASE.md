@@ -187,9 +187,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn import_conversation (account : & str , cid : & str) -> Result < String >
   ```
 
-### `src/session/scan.rs` (Role: general, Lines: 352)
+### `src/session/scan.rs` (Role: general, Lines: 396)
 - **Responsibility**: Core general logic in src/session/scan.rs
-- **Imports**: use super :: search :: { search_entries , MatchTier } , use super :: { account_from_path , clean_user_text , sanitize_summary , SessionInfo } , use chrono :: { DateTime , Local } , use serde_json :: Value , use std :: collections :: HashMap , use std :: fs , use std :: io :: { BufRead , BufReader } , use std :: path :: { Path , PathBuf } , use std :: sync :: atomic :: AtomicU64 , use std :: time :: UNIX_EPOCH 
+- **Imports**: use super :: search :: { search_entries , MatchTier } , use super :: { account_from_path , clean_user_text , sanitize_summary , SessionInfo } , use chrono :: { DateTime , Local } , use serde_json :: Value , use std :: collections :: HashMap , use std :: fs , use std :: io :: { BufRead , BufReader } , use std :: os :: unix :: fs :: MetadataExt , use std :: path :: { Path , PathBuf } , use std :: sync :: atomic :: AtomicU64 , use std :: time :: UNIX_EPOCH 
 - **Types & Enums**:
   ```rust
   pub struct SessionIndex
@@ -202,11 +202,11 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn discover_sessions () -> SessionIndex
   ```
 
-### `src/session/scan_tests.rs` (Role: general, Lines: 160)
+### `src/session/scan_tests.rs` (Role: general, Lines: 209)
 - **Responsibility**: Core general logic in src/session/scan_tests.rs
 - **Imports**: use super :: * 
 
-### `src/session/search.rs` (Role: general, Lines: 375)
+### `src/session/search.rs` (Role: general, Lines: 394)
 - **Responsibility**: Core general logic in src/session/search.rs
 - **Imports**: use super :: scan :: { worker_count , TranscriptEntry } , use super :: SessionInfo , use serde_json :: Value , use std :: cmp :: Ordering , use std :: collections :: HashMap , use std :: fs :: File , use std :: io :: { BufRead , BufReader } , use std :: path :: Path , use std :: sync :: atomic :: { AtomicU64 , Ordering as AtomicOrdering } 
 - **Types & Enums**:
@@ -223,7 +223,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn rank_session_indices (sessions : & [SessionInfo] , input : & RankInput < '_ >) -> Vec < usize >
   ```
 
-### `src/session/search_tests.rs` (Role: general, Lines: 169)
+### `src/session/search_tests.rs` (Role: general, Lines: 194)
 - **Responsibility**: Core general logic in src/session/search_tests.rs
 - **Imports**: use super :: * , use std :: fs , use std :: path :: PathBuf , use std :: time :: { SystemTime , UNIX_EPOCH } 
 

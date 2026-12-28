@@ -255,13 +255,32 @@ fn search_batch(
         if cancel_gen.load(AtomicOrdering::Relaxed) != generation {
             break;
         }
-        if let Some(tier) =
-            search_transcript_file(&entry.path, needle_lower, cancel_gen, generation)
-        {
+        if let Some(tier) = search_entry_paths(entry, needle_lower, cancel_gen, generation) {
             hits.insert(entry.cid.clone(), tier);
         }
     }
     hits
+}
+
+/// Scans every transcript segment belonging to `entry`, keeping the best match tier.
+fn search_entry_paths(
+    entry: &TranscriptEntry,
+    needle_lower: &str,
+    cancel_gen: &AtomicU64,
+    generation: u64,
+) -> Option<MatchTier> {
+    let mut best = None;
+    for path in entry.all_paths() {
+        if cancel_gen.load(AtomicOrdering::Relaxed) != generation {
+            return None;
+        }
+        let found = search_transcript_file(path, needle_lower, cancel_gen, generation);
+        best = best_tier(best, found);
+        if best == Some(MatchTier::UserMessage) {
+            return best;
+        }
+    }
+    best
 }
 
 /// Streams a single transcript JSONL file and returns its best conversation match tier.
