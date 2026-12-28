@@ -75,7 +75,7 @@ Before writing, modifying, or refactoring code in any specific language or frame
   - **Zero Tolerance**: Zero warning suppressions (no `#[allow(...)]`, `#![allow(...)]`, `#[expect(...)]`, or `#![expect(...)]`), no `unwrap()`/`expect()` in prod, no old `mod.rs` (use modern `foldername.rs`), 0 compiler/clippy warnings.
   - **Role-Based Architecture**: `domain/`, `infra/`, `api/`.
   - **DRY & Idiomatic**: Centralize shared logic, use traits and guard clauses.
-  - **Low-Local-CPU Offloading**: Check `.github/workflows/` on Rust repos and add `fmt`/`clippy`/`test` CI steps if missing. Prefer `rbuild` (`--check`, `--clippy`, `--test`, `-i`) or GitHub Actions CI over heavy local `cargo` builds/tests, and pull released binaries from GitHub Releases when updating the local system binary.
+  - **Low-Local-CPU Offloading**: Check `.github/workflows/` on Rust repos and add `fmt`/`clippy`/`test` CI steps if missing. Prefer GitHub Actions CI over heavy local `cargo` builds/tests, and pull released binaries from GitHub Releases when updating the local system binary.
 - **Python Projects** (`skills/build-tooling/python-clean-code/`):
   - **Tooling**: Exclusively managed via `uv` (no raw `pip`).
   - **Typing & Formatting**: 100% type annotations, automated `ruff check --fix`, import sorting (`isort`), and `ruff format` on every change.
