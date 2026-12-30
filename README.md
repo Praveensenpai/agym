@@ -6,26 +6,26 @@
 
 ---
 
-## 📸 Visual Showcase
+## Visual Showcase
 
 <div align="center">
 
-### ⚡ Interactive Account & Model Quota Dashboard
+### Interactive Account & Model Quota Dashboard
 *Live multi-window quota tracking (weekly & 5-hour rolling limits) with instant account switching.*
 
 ![Interactive TUI Dashboard](assets/agym_dashboard.png)
 
-### 💬 Interactive Session Explorer
+### Interactive Session Explorer
 *Browse Antigravity conversation history across all saved profiles (`[s]` or `[Tab]`), filter in real time (`[/]`), and jump straight back into any session.*
 
 ![Session Explorer](assets/agym_sessions.png)
 
-### 🔍 Session Detail Preview (`[Space]` / `[v]`)
+### Session Detail Preview (`[Space]` / `[v]`)
 *Toggle the split-screen preview pane to inspect the full conversation ID, owning account, metadata, and prompt body before resuming.*
 
 ![Session Detail Preview](assets/agym_session_preview.png)
 
-### 🔀 Cross-Account Switch & Copy Modal
+### Cross-Account Switch & Copy Modal
 *Resuming another account's conversation prompts with remaining quota and lets you switch profiles or copy & continue in your active profile.*
 
 ![Cross-Account Resume Confirmation Modal](assets/agym_session_confirm.png)
@@ -34,27 +34,27 @@
 
 ---
 
-## ⚡ Features
+## Features
 
-* 🖥️ **Interactive Ratatui TUI Dashboard**: High-performance full-screen TUI dashboard.
-* 🚀 **Instant Account Switching**: Switch Antigravity accounts in <10ms without logging out.
-* 💬 **Embedded Session Explorer**: Press `[s]` or `[Tab]` inside the TUI dashboard to browse and jump directly into previous Antigravity sessions (`agy --conversation <CID>`). History opens instantly with the newest 50 sessions and lazily loads 50 more as you scroll; `[/]` searches across IDs, accounts, prompt summaries, and full conversation transcripts (including continuation segments split across profiles, ranked ID match first, then metadata, user messages, and assistant/tool content), `[o]` cycles sorting (`Date`, `ID`, `Account`, `Size`, `Lines`), and cached pages refresh silently after 30 seconds.
-* 📊 **Plan-Aware Quota Display**: Tracks Gemini and Claude model quota pools, hides Claude entirely when your plan does not include Claude models, and collapses the display to weekly-only when weekly quota hits `0%` (`[Gemini: X%]`, `[Gemini: 0%(W)]`, or `[Gemini: X% | Claude: Y%]`).
-* ⏳ **Next Reset Countdown**: Shows both 5h and weekly reset countdowns for each visible quota pool (`Gemini 5h: 4h 20m · W: 4d 19h`, or `Gemini W: 4d 19h` when weekly hits `0%`) directly in the dashboard, marking the soonest-expiring eligible account with `★`.
-* 🎯 **Auto-Select Soonest Quota**: Run `agym auto` (with `--dry-run`, `--pool gemini|claude|any`, `--min-week`, `--min-5h`, `--refresh`, or `--json`) to switch to the account whose weekly quota resets soonest with strictly `> 1%` left in both windows. In the TUI, press `[a]` to jump to it and `[o]` to toggle sorting by soonest weekly reset.
-* 🤖 **Scriptable Quota CLI**: Run `agym quota --json` (with `--active`, `--account <query>`, `--refresh`, or `--cached-only`) to inspect quota limits from scripts or AI agents.
-* ⚡ **Non-Blocking Background Refresh**: Press `[r]` inside TUI to fetch fresh live quota metrics asynchronously with 15s debouncing.
-* ➕ **Seamless New Session Flow**: Press `[n]` inside TUI to back up your active session and log into a new account.
-* 🗑️ **In-Menu Account Deletion**: Safely delete unused account profiles directly from the interactive TUI menu (`[d]`).
-* 🛠️ **CLI Subcommands**: Streamlined CLI support for direct account switching (`agym <email>`), saving sessions (`agym save`), password-encrypted backup/restore (`agym export` / `agym import`), zero-password SSH sync (`agym push` / `agym pull`), Linux keyring diagnostics/repair (`agym doctor --fix`), and self-updating (`agym update`).
-* 🔔 **Automatic Update Check**: Checks GitHub Releases once every 24 hours in the background with a TUI `Yes` / `No` / `Ignore (Forever)` prompt.
-* 🐚 **Shell Autocompletions**: Native autocompletion support for `bash`, `zsh`, and `fish`.
-* 📦 **Single Standalone Binary**: Zero runtime dependencies.
-* 🍎 **Native macOS Support**: Uses the macOS Keychain and ships Apple Silicon and Intel builds.
+* **Interactive Ratatui TUI Dashboard**: High-performance full-screen TUI dashboard.
+* **Instant Account Switching**: Switch Antigravity accounts in <10ms without logging out.
+* **Embedded Session Explorer**: Press `[s]` or `[Tab]` inside the TUI dashboard to browse and jump directly into previous Antigravity sessions (`agy --conversation <CID>`). History opens instantly with the newest 50 sessions and lazily loads 50 more as you scroll; `[/]` searches across IDs, accounts, prompt summaries, and full conversation transcripts (including continuation segments split across profiles, ranked ID match first, then metadata, user messages, and assistant/tool content), `[o]` cycles sorting (`Date`, `ID`, `Account`, `Size`, `Lines`), and cached pages refresh silently after 30 seconds.
+* **Plan-Aware Quota Display**: Tracks Gemini and Claude model quota pools, hides Claude entirely when your plan does not include Claude models, and collapses the display to weekly-only when weekly quota hits `0%` (`[Gemini: X%]`, `[Gemini: 0%(W)]`, or `[Gemini: X% | Claude: Y%]`).
+* **Next Reset Countdown**: Shows both 5h and weekly reset countdowns for each visible quota pool (`Gemini 5h: 4h 20m · W: 4d 19h`, or `Gemini W: 4d 19h` when weekly hits `0%`) directly in the dashboard, marking the soonest-expiring eligible account with ``.
+* **Auto-Select Soonest Quota**: Run `agym auto` (with `--dry-run`, `--pool gemini|claude|any`, `--min-week`, `--min-5h`, `--refresh`, or `--json`) to switch to the account whose weekly quota resets soonest with strictly `> 1%` left in both windows. In the TUI, press `[a]` to jump to it and `[o]` to toggle sorting by soonest weekly reset.
+* **Scriptable Quota CLI**: Run `agym quota --json` (with `--active`, `--account <query>`, `--refresh`, or `--cached-only`) to inspect quota limits from scripts or AI agents.
+* **Non-Blocking Background Refresh**: Press `[r]` inside TUI to fetch fresh live quota metrics asynchronously with 15s debouncing.
+* **Seamless New Session Flow**: Press `[n]` inside TUI to back up your active session and log into a new account.
+* **In-Menu Account Deletion**: Safely delete unused account profiles directly from the interactive TUI menu (`[d]`).
+* **CLI Subcommands**: Streamlined CLI support for direct account switching (`agym <email>`), saving sessions (`agym save`), password-encrypted backup/restore (`agym export` / `agym import`), zero-password SSH sync (`agym push` / `agym pull`), Linux keyring diagnostics/repair (`agym doctor --fix`), and self-updating (`agym update`).
+* **Automatic Update Check**: Checks GitHub Releases once every 24 hours in the background with a TUI `Yes` / `No` / `Ignore (Forever)` prompt.
+* **Shell Autocompletions**: Native autocompletion support for `bash`, `zsh`, and `fish`.
+* **Single Standalone Binary**: Zero runtime dependencies.
+* **Native macOS Support**: Uses the macOS Keychain and ships Apple Silicon and Intel builds.
 
 ---
 
-## 📥 Installation
+## Installation
 
 ### Quick One-Liner (Pre-compiled Binary)
 
@@ -75,7 +75,7 @@ The installer selects the matching Linux x86_64, macOS Apple Silicon, or macOS I
 
 ---
 
-## ⚡ Shell Autocompletions Setup
+## Shell Autocompletions Setup
 
 `install.sh` automatically installs completions for `bash`, `zsh`, and `fish`.
 
@@ -101,7 +101,7 @@ agym completions fish > ~/.config/fish/completions/agym.fish
 
 ---
 
-## 🚀 Usage
+## Usage
 
 ### 1. Interactive Ratatui TUI (Default)
 Run `agym` with no arguments to launch the full-screen Ratatui TUI dashboard:
@@ -202,7 +202,7 @@ agym update
 
 ---
 
-## 👥 Contributors
+## Contributors
 
 Special thanks to the open-source contributors helping improve `agym`:
 
@@ -210,6 +210,6 @@ Special thanks to the open-source contributors helping improve `agym`:
 
 ---
 
-## 📜 License
+## License
 
 MIT © [Praveensenpai](https://github.com/Praveensenpai)
