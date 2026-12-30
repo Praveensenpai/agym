@@ -46,7 +46,7 @@
 * ⚡ **Non-Blocking Background Refresh**: Press `[r]` inside TUI to fetch fresh live quota metrics asynchronously with 15s debouncing.
 * ➕ **Seamless New Session Flow**: Press `[n]` inside TUI to back up your active session and log into a new account.
 * 🗑️ **In-Menu Account Deletion**: Safely delete unused account profiles directly from the interactive TUI menu (`[d]`).
-* 🛠️ **CLI Subcommands**: Streamlined CLI support for direct account switching (`agym <email>`), saving sessions (`agym save`), and self-updating (`agym update`).
+* 🛠️ **CLI Subcommands**: Streamlined CLI support for direct account switching (`agym <email>`), saving sessions (`agym save`), password-encrypted backup/restore (`agym export` / `agym import`), and self-updating (`agym update`).
 * 🔔 **Automatic Update Check**: Checks GitHub Releases once every 24 hours in the background with a TUI `Yes` / `No` / `Ignore (Forever)` prompt.
 * 🐚 **Shell Autocompletions**: Native autocompletion support for `bash`, `zsh`, and `fish`.
 * 📦 **Single Standalone Binary**: Zero runtime dependencies.
@@ -136,7 +136,40 @@ Save your currently active Antigravity login session:
 agym save
 ```
 
-### 4. Update `agym`
+### 4. Export & Import Accounts (Encrypted)
+Export saved account credentials into a password-encrypted bundle (Argon2id + ChaCha20-Poly1305) with `0600` permissions, excluding cache files and conversation history:
+
+```bash
+# Interactive masked password prompt (with confirmation)
+agym export -o accounts.agym
+
+# Preview without prompting or writing
+agym export -o accounts.agym --dry-run
+
+# Export a subset or overwrite an existing bundle
+agym export -o alice.agym --account alice --force
+```
+
+Import an encrypted bundle on the same or another machine (idempotent by default; existing accounts with different tokens are skipped unless `--overwrite` is passed):
+
+```bash
+# Interactive masked password prompt
+agym import accounts.agym
+
+# Preview decrypted actions without writing
+agym import accounts.agym --dry-run
+
+# Replace differing existing accounts
+agym import accounts.agym --overwrite
+```
+
+For scripts or SSH pipes, pass the password via `AGYM_PASSWORD`, `--password-env <VAR>`, or `--password-stdin` (passwords are never accepted as CLI arguments). Both commands also support `--json` for secret-free summaries:
+
+```bash
+AGYM_PASSWORD="secret" agym export -o - | ssh host 'AGYM_PASSWORD="secret" agym import -'
+```
+
+### 5. Update `agym`
 Check GitHub Releases and upgrade to the latest release in place:
 
 ```bash

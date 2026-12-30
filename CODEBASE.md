@@ -112,7 +112,64 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/account/store_tests.rs
 - **Imports**: use super :: * , use std :: time :: { SystemTime , UNIX_EPOCH } 
 
-### `src/account.rs` (Role: general, Lines: 152)
+### `src/account/transfer/cli.rs` (Role: cli, Lines: 262)
+- **Responsibility**: Core cli logic in src/account/transfer/cli.rs
+- **Imports**: use super :: crypto :: { decrypt_payload , encrypt_payload , resolve_password } , use super :: { apply_import_bundle , atomic_write_private , collect_accounts_for_export , AccountBundle , ExportFilter , ImportAccountOutcome , ImportCounts , BUNDLE_VERSION , } , use crate :: account :: store :: { current_active_email , current_active_email_offline , get_accounts_dir , save_current_account , } , use crate :: quota :: clear_quota_cache , use anyhow :: { bail , Context , Result } , use chrono :: Utc , use clap :: Args , use colored :: Colorize , use serde :: Serialize , use std :: fs , use std :: io :: { self , Read } , use std :: path :: Path , use zeroize :: Zeroizing 
+- **Types & Enums**:
+  ```rust
+  pub struct ExportArgs
+  pub struct ImportArgs
+  pub struct ImportReport
+  pub struct ExportReport
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn run_export_cli (args : & ExportArgs) -> Result < () >
+  fn run_import_cli (args : & ImportArgs) -> Result < () >
+  ```
+
+### `src/account/transfer/crypto.rs` (Role: general, Lines: 359)
+- **Responsibility**: Core general logic in src/account/transfer/crypto.rs
+- **Imports**: use anyhow :: { anyhow , bail , Context , Result } , use argon2 :: { Algorithm , Argon2 , Params , Version } , use base64 :: engine :: general_purpose :: STANDARD , use base64 :: Engine , use chacha20poly1305 :: aead :: { Aead , KeyInit , Payload } , use chacha20poly1305 :: { ChaCha20Poly1305 , Nonce } , use inquire :: { Password , PasswordDisplayMode } , use serde :: { Deserialize , Serialize } , use std :: io :: { self , IsTerminal , Read } , use zeroize :: Zeroizing 
+- **Types & Enums**:
+  ```rust
+  pub struct KdfConfig
+  pub struct EncryptedEnvelope
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn encrypt_payload (plaintext : & [u8] , password : & str) -> Result < String >
+  fn encrypt_payload_with_config (plaintext : & [u8] , password : & str , cfg : KdfConfig ,) -> Result < String >
+  fn decrypt_payload (envelope_json : & str , password : & str) -> Result < Zeroizing < Vec < u8 > > >
+  fn resolve_password (password_env : Option < & str > , password_stdin : bool , confirm : bool ,) -> Result < Zeroizing < String > >
+  ```
+
+### `src/account/transfer/tests.rs` (Role: general, Lines: 232)
+- **Responsibility**: Core general logic in src/account/transfer/tests.rs
+- **Imports**: use super :: crypto :: { decrypt_payload , encrypt_payload_with_config , KdfConfig , CIPHER_ALGORITHM , ENCRYPTED_FORMAT , ENCRYPTED_VERSION , KDF_ALGORITHM , } , use super :: * , use serde_json :: json , use std :: os :: unix :: fs :: PermissionsExt , use std :: path :: PathBuf , use std :: time :: { SystemTime , UNIX_EPOCH } 
+
+### `src/account/transfer.rs` (Role: general, Lines: 279)
+- **Responsibility**: Core general logic in src/account/transfer.rs
+- **Imports**: pub use cli :: { run_export_cli , run_import_cli , ExportArgs , ImportArgs } , use super :: store :: JSON_EXTENSION , use anyhow :: { bail , Context , Result } , use crypto :: random_bytes , use serde :: { Deserialize , Serialize } , use serde_json :: Value , use std :: collections :: HashSet , use std :: fs :: { self , OpenOptions } , use std :: io :: Write , use std :: os :: unix :: fs :: OpenOptionsExt , use std :: path :: Path , use zeroize :: Zeroizing 
+- **Types & Enums**:
+  ```rust
+  pub struct ExportedAccount
+  pub struct AccountBundle
+  pub enum ImportAction
+  pub struct ImportAccountOutcome
+  pub struct ImportCounts
+  pub struct ExportFilter
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn validate_account_email (email : & str) -> Result < () >
+  fn collect_accounts_for_export (acc_dir : & Path , filter : & ExportFilter < '_ > ,) -> Result < Vec < ExportedAccount > >
+  fn validate_bundle (bundle : & AccountBundle) -> Result < () >
+  fn atomic_write_private (target : & Path , bytes : & [u8]) -> Result < () >
+  fn apply_import_bundle (bundle : & AccountBundle , acc_dir : & Path , overwrite : bool , dry_run : bool ,) -> Result < (ImportCounts , Vec < ImportAccountOutcome >) >
+  ```
+
+### `src/account.rs` (Role: general, Lines: 153)
 - **Responsibility**: Core general logic in src/account.rs
 - **Imports**: pub use keyring :: clear_keyring_token , pub use store :: { cached_quota_for_account , current_active_email , email_prefix , has_active_keyring_token , list_account_infos , list_account_infos_cached , remove_account , save_current_account , set_active_account , AccountInfo , } , use anyhow :: Result , use colored :: Colorize , use inquire :: Select 
 - **Public Functions & Signatures**:
@@ -122,7 +179,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn prepare_new_session () -> Result < () >
   ```
 
-### `src/main.rs` (Role: general, Lines: 88)
+### `src/main.rs` (Role: general, Lines: 94)
 - **Responsibility**: Core general logic in src/main.rs
 - **Imports**: use account :: * , use anyhow :: Result , use clap :: { CommandFactory , Parser , Subcommand } , use clap_complete :: { generate , Shell } , use colored :: Colorize , use std :: io 
 

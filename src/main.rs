@@ -41,6 +41,10 @@ enum Commands {
     Quota(quota::cli::QuotaArgs),
     /// Auto-select the account whose weekly quota expires soonest (> 1% left in both windows)
     Auto(account::select::AutoArgs),
+    /// Export saved account credentials into a password-encrypted bundle
+    Export(account::transfer::ExportArgs),
+    /// Import saved account credentials from a password-encrypted bundle
+    Import(account::transfer::ImportArgs),
     /// Check GitHub Releases and update agym to the latest version
     Update {
         /// Skip confirmation prompt and install immediately when a new version is available
@@ -76,6 +80,8 @@ fn main() -> Result<()> {
         }
         Some(Commands::Quota(args)) => quota::cli::run_quota_cli(&args)?,
         Some(Commands::Auto(args)) => account::select::run_auto_cli(&args)?,
+        Some(Commands::Export(args)) => account::transfer::run_export_cli(&args)?,
+        Some(Commands::Import(args)) => account::transfer::run_import_cli(&args)?,
         Some(Commands::Update { yes }) => update::run_update_cli(yes)?,
         Some(Commands::Completions { shell }) => {
             let mut cmd = Cli::command();

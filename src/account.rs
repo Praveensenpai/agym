@@ -7,6 +7,7 @@ pub mod auth;
 pub mod keyring;
 pub mod select;
 pub mod store;
+pub mod transfer;
 
 // Public re-exports for backward compatibility across the codebase
 pub use keyring::clear_keyring_token;
