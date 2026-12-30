@@ -3,6 +3,8 @@ name = "agym"
 version = "0.1.0"
 edition = "2021"
 description = "Instant multi-account switcher for Antigravity CLI (agy)"
+repository = "https://github.com/Praveensenpai/agym"
+license = "MIT"
 
 [dependencies]
 anyhow = "1.0"
@@ -26,3 +28,15 @@ ratatui = "0.29"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3.7"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0
+
+[profile.release]
+strip = "symbols"
+lto = "thin"
+opt-level = "s"
+panic = "abort"
