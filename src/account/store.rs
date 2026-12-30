@@ -312,10 +312,6 @@ pub fn set_active_account(target: &str) -> Result<()> {
         );
         Ok(())
     } else {
-        println!(
-            "{}",
-            format!("Error: Failed to update keyring for {}", target_acc.email).red()
-        );
         bail!("Failed to update keyring for {}", target_acc.email)
     }
 }

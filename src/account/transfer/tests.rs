@@ -227,6 +227,10 @@ fn test_apply_import_idempotent_overwrite_dry_run_and_mode() {
     assert!(c4.mutates_store());
     let saved = fs::read_to_string(dir.join("alice@gmail.com.json")).expect("read");
     assert!(saved.contains("r2"));
+    assert!(!saved.contains('\n'));
+    assert!(!saved.contains('\r'));
+    let parsed: Value = serde_json::from_str(&saved).expect("valid json");
+    assert_eq!(parsed["token"]["refresh_token"], "r2");
 
     let _ = fs::remove_dir_all(&dir);
 }

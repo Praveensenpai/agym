@@ -7,6 +7,7 @@ use super::{
 use anyhow::{bail, Result};
 use std::io::Write;
 use std::process::{Command, Stdio};
+use zeroize::Zeroizing;
 
 /// Binary executable provided by libsecret.
 pub const KEYRING_TOOL_BIN: &str = "secret-tool";
@@ -39,8 +40,19 @@ pub fn get_current_keyring_token() -> Option<String> {
     normalize_keyring_secret(&output.stdout)
 }
 
+/// Compacts valid JSON payloads onto a single line so plaintext GNOME keyrings stay parseable.
+pub(crate) fn compact_keyring_payload(token_json: &str) -> Zeroizing<String> {
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(token_json) {
+        if let Ok(compact) = serde_json::to_string(&value) {
+            return Zeroizing::new(compact);
+        }
+    }
+    Zeroizing::new(token_json.to_string())
+}
+
 /// Stores the active Antigravity OAuth token in Secret Service.
 pub fn write_keyring_token(token_json: &str) -> bool {
+    let payload = compact_keyring_payload(token_json);
     let child = Command::new(KEYRING_TOOL_BIN)
         .args([
             KEYRING_CMD_STORE,
@@ -58,7 +70,7 @@ pub fn write_keyring_token(token_json: &str) -> bool {
     };
 
     if let Some(mut stdin) = process.stdin.take() {
-        let _ = stdin.write_all(token_json.as_bytes());
+        let _ = stdin.write_all(payload.as_bytes());
     }
 
     process
@@ -151,5 +163,22 @@ mod tests {
             args,
             ["clear", "service", "gemini", "username", "antigravity"]
         );
+    }
+
+    #[test]
+    fn test_compact_keyring_payload_minifies_pretty_json() {
+        let pretty = "{\n  \"id_token_email\": \"alice@example.com\",\n  \"token\": {\n    \"access_token\": \"tok\"\n  }\n}\n";
+        let compacted = compact_keyring_payload(pretty);
+        assert!(!compacted.contains('\n'));
+        assert!(!compacted.contains('\r'));
+        let original: serde_json::Value = serde_json::from_str(pretty).expect("valid pretty json");
+        let parsed: serde_json::Value = serde_json::from_str(&compacted).expect("valid compact");
+        assert_eq!(parsed, original);
+    }
+
+    #[test]
+    fn test_compact_keyring_payload_preserves_non_json() {
+        let encoded = "go-keyring-base64:eyJhIjoxfQ==";
+        assert_eq!(compact_keyring_payload(encoded).as_str(), encoded);
     }
 }

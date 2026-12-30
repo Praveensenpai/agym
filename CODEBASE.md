@@ -27,9 +27,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn fetch_email_from_tokeninfo (access_token : & str) -> Option < String >
   ```
 
-### `src/account/keyring/linux.rs` (Role: general, Lines: 155)
+### `src/account/keyring/linux.rs` (Role: general, Lines: 184)
 - **Responsibility**: Core general logic in src/account/keyring/linux.rs
-- **Imports**: use super :: { normalize_keyring_secret , KEYRING_SERVICE_KEY , KEYRING_SERVICE_VAL , KEYRING_USER_KEY , KEYRING_USER_VAL , } , use anyhow :: { bail , Result } , use std :: io :: Write , use std :: process :: { Command , Stdio } 
+- **Imports**: use super :: { normalize_keyring_secret , KEYRING_SERVICE_KEY , KEYRING_SERVICE_VAL , KEYRING_USER_KEY , KEYRING_USER_VAL , } , use anyhow :: { bail , Result } , use std :: io :: Write , use std :: process :: { Command , Stdio } , use zeroize :: Zeroizing 
 - **Public Functions & Signatures**:
   ```rust
   fn get_current_keyring_token () -> Option < String >
@@ -76,7 +76,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/account/select_tests.rs
 - **Imports**: use super :: * , use std :: path :: PathBuf 
 
-### `src/account/store.rs` (Role: general, Lines: 343)
+### `src/account/store.rs` (Role: general, Lines: 339)
 - **Responsibility**: Core general logic in src/account/store.rs
 - **Imports**: use super :: auth :: { extract_email_from_token_json , extract_email_from_token_json_offline } , use super :: keyring :: { get_current_keyring_token , write_keyring_token } , use crate :: quota :: { clear_quota_cache , fetch_quota_cached , load_quota_cache , AccountQuotaInfo } , use anyhow :: { anyhow , bail , Result } , use colored :: Colorize , use rusqlite :: Connection , use std :: collections :: HashMap , use std :: fs :: { self , File } , use std :: io :: Write , use std :: os :: unix :: fs as unix_fs , use std :: path :: { Path , PathBuf } 
 - **Types & Enums**:
@@ -144,7 +144,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn resolve_password (password_env : Option < & str > , password_stdin : bool , confirm : bool ,) -> Result < Zeroizing < String > >
   ```
 
-### `src/account/transfer/tests.rs` (Role: general, Lines: 232)
+### `src/account/transfer/tests.rs` (Role: general, Lines: 236)
 - **Responsibility**: Core general logic in src/account/transfer/tests.rs
 - **Imports**: use super :: crypto :: { decrypt_payload , encrypt_payload_with_config , KdfConfig , CIPHER_ALGORITHM , ENCRYPTED_FORMAT , ENCRYPTED_VERSION , KDF_ALGORITHM , } , use super :: * , use serde_json :: json , use std :: os :: unix :: fs :: PermissionsExt , use std :: path :: PathBuf , use std :: time :: { SystemTime , UNIX_EPOCH } 
 

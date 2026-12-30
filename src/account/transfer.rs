@@ -262,7 +262,7 @@ pub fn apply_import_bundle(
         let target_path = acc_dir.join(format!("{}.json", acc.email));
         let action = plan_import_action(&target_path, &acc.token, overwrite);
         if !dry_run && matches!(action, ImportAction::Create | ImportAction::Update) {
-            let bytes = Zeroizing::new(serde_json::to_vec_pretty(&acc.token)?);
+            let bytes = Zeroizing::new(serde_json::to_vec(&acc.token)?);
             atomic_write_private(&target_path, bytes.as_slice())?;
         }
         counts.record(action);

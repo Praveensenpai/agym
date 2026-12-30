@@ -146,6 +146,11 @@ fn assert_import_checks(env: &TestEnv) {
         fs::metadata(&dst_file).expect("meta").permissions().mode() & 0o777,
         0o600
     );
+    let dst_raw = fs::read_to_string(&dst_file).expect("read imported");
+    assert!(!dst_raw.contains('\n'));
+    assert!(!dst_raw.contains('\r'));
+    let dst_json: Value = serde_json::from_str(&dst_raw).expect("valid imported json");
+    assert_eq!(dst_json["id_token_email"], "alice@gmail.com");
 
     let rerun = env.run(
         &env.dst_home,
