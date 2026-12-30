@@ -1,6 +1,6 @@
 [package]
 name = "agym"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Instant multi-account switcher for Antigravity CLI (agy)"
 repository = "https://github.com/Praveensenpai/agym"
