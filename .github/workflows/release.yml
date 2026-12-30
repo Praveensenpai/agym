@@ -2,13 +2,8 @@ name: Build and Release Binaries
 
 on:
   push:
-    branches:
-      - main
     tags:
       - 'v*'
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
@@ -118,6 +113,7 @@ jobs:
           for asset in agym-linux-x86_64 agym-macos-arm64 agym-macos-x86_64; do
             chmod +x "dist/$asset/agym"
             tar -czf "$asset.tar.gz" -C "dist/$asset" agym
+            sha256sum "$asset.tar.gz" > "$asset.tar.gz.sha256"
           done
 
       - name: Generate release notes
@@ -141,7 +137,10 @@ jobs:
           body_path: release_notes.md
           files: |
             agym-linux-x86_64.tar.gz
+            agym-linux-x86_64.tar.gz.sha256
             agym-macos-arm64.tar.gz
+            agym-macos-arm64.tar.gz.sha256
             agym-macos-x86_64.tar.gz
+            agym-macos-x86_64.tar.gz.sha256
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
