@@ -296,13 +296,17 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core general logic in src/quota_tests.rs
 - **Imports**: use super :: * 
 
-### `src/session/import.rs` (Role: general, Lines: 400)
+### `src/session/import.rs` (Role: general, Lines: 317)
 - **Responsibility**: Core general logic in src/session/import.rs
 - **Imports**: use anyhow :: { Context , Result } , use rusqlite :: Connection , use std :: fs , use std :: path :: { Path , PathBuf } 
 - **Public Functions & Signatures**:
   ```rust
   fn import_conversation (account : & str , cid : & str) -> Result < String >
   ```
+
+### `src/session/import_tests.rs` (Role: general, Lines: 238)
+- **Responsibility**: Core general logic in src/session/import_tests.rs
+- **Imports**: use super :: * , use rusqlite :: Connection , # [cfg (unix)] use std :: os :: unix :: net :: UnixListener 
 
 ### `src/session/scan.rs` (Role: general, Lines: 396)
 - **Responsibility**: Core general logic in src/session/scan.rs
