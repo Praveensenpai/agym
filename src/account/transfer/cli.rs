@@ -104,7 +104,7 @@ pub struct ExportReport {
     pub accounts: Vec<String>,
 }
 
-fn resolve_active_email_for_export(dry_run: bool, active_only: bool) -> Option<String> {
+pub(super) fn resolve_active_email_for_export(dry_run: bool, active_only: bool) -> Option<String> {
     if dry_run {
         return active_only.then(current_active_email_offline).flatten();
     }
@@ -147,7 +147,7 @@ fn emit_export_report(report: &ExportReport, json: bool) -> Result<()> {
     Ok(())
 }
 
-fn print_import_human(report: &ImportReport) {
+pub(super) fn print_import_human(report: &ImportReport) {
     let prefix = if report.dry_run {
         "Dry run:".yellow().bold()
     } else {

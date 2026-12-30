@@ -46,7 +46,7 @@
 * ⚡ **Non-Blocking Background Refresh**: Press `[r]` inside TUI to fetch fresh live quota metrics asynchronously with 15s debouncing.
 * ➕ **Seamless New Session Flow**: Press `[n]` inside TUI to back up your active session and log into a new account.
 * 🗑️ **In-Menu Account Deletion**: Safely delete unused account profiles directly from the interactive TUI menu (`[d]`).
-* 🛠️ **CLI Subcommands**: Streamlined CLI support for direct account switching (`agym <email>`), saving sessions (`agym save`), password-encrypted backup/restore (`agym export` / `agym import`), and self-updating (`agym update`).
+* 🛠️ **CLI Subcommands**: Streamlined CLI support for direct account switching (`agym <email>`), saving sessions (`agym save`), password-encrypted backup/restore (`agym export` / `agym import`), zero-password SSH sync (`agym push` / `agym pull`), Linux keyring diagnostics/repair (`agym doctor --fix`), and self-updating (`agym update`).
 * 🔔 **Automatic Update Check**: Checks GitHub Releases once every 24 hours in the background with a TUI `Yes` / `No` / `Ignore (Forever)` prompt.
 * 🐚 **Shell Autocompletions**: Native autocompletion support for `bash`, `zsh`, and `fish`.
 * 📦 **Single Standalone Binary**: Zero runtime dependencies.
@@ -115,6 +115,7 @@ agym
 - **`Enter`**: Switch account / Resume session
 - **`s` / `Tab`**: Switch between Accounts View and Sessions Explorer
 - **`Space` / `v`**: Toggle session detail preview panel
+- **`e` / `i`**: Open Export/Push or Import/Pull modal (`user@host` for zero-password SSH sync, or a file path for encrypted bundles)
 - **`n`**: Log into a new account
 - **`d`**: Delete selected account
 - **`r`**: Refresh live quota metrics (background thread, 15s debouncing)
@@ -169,7 +170,30 @@ For scripts or SSH pipes, pass the password via `AGYM_PASSWORD`, `--password-env
 AGYM_PASSWORD="secret" agym export -o - | ssh host 'AGYM_PASSWORD="secret" agym import -'
 ```
 
-### 5. Update `agym`
+### 5. Zero-Password Direct SSH Sync (`push` / `pull`)
+Sync accounts straight between machines using your existing SSH keys (encrypted in transit with a random ephemeral passphrase kept only in memory, zero leftover files):
+
+```bash
+# Push all saved accounts to a remote host
+agym push user@host
+
+# Pull accounts from a remote host
+agym pull user@host
+
+# Preview or overwrite differing tokens
+agym push user@host --dry-run
+agym pull user@host --overwrite
+```
+
+### 6. Headless Linux Keyring Health (`agym doctor`)
+`agym` automatically resolves `XDG_RUNTIME_DIR`/`DBUS_SESSION_BUS_ADDRESS` and safely repairs missing or broken plaintext GNOME keyrings on Linux. Inspect or repair manually with:
+
+```bash
+agym doctor
+agym doctor --fix
+```
+
+### 7. Update `agym`
 Check GitHub Releases and upgrade to the latest release in place:
 
 ```bash

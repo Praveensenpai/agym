@@ -1,5 +1,6 @@
 //! Accounts table, header, and footer rendering helpers.
 
+use super::transfer_modal::HELP_ACCOUNTS_TRANSFER;
 use super::AccountsApp;
 use crate::ui::widgets::{
     account_status_label, format_accounts_header, format_quota_cell_line, style_dimmed,
@@ -119,6 +120,9 @@ fn build_account_rows<'a>(app: &AccountsApp, filtered_indices: &[usize]) -> Vec<
 fn resolve_footer(app: &mut AccountsApp) -> (String, ratatui::style::Style) {
     if app.pending_update.is_some() {
         return (HELP_ACCOUNTS_UPDATE.to_string(), style_warning());
+    }
+    if app.pending_transfer.is_some() {
+        return (HELP_ACCOUNTS_TRANSFER.to_string(), style_header());
     }
     if let Some((ref msg, show_until)) = app.cooldown_msg {
         if Instant::now() < show_until {

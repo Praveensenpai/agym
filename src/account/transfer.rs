@@ -5,8 +5,10 @@
 
 mod cli;
 pub mod crypto;
+mod sync;
 
 pub use cli::{run_export_cli, run_import_cli, ExportArgs, ImportArgs};
+pub use sync::{run_pull, run_pull_cli, run_push, run_push_cli, SyncArgs};
 
 use super::store::JSON_EXTENSION;
 use anyhow::{bail, Context, Result};

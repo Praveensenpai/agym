@@ -1,9 +1,10 @@
 //! In-TUI update availability notification overlay and button bar.
 
+use super::AccountsOutcome;
 use crate::ui::widgets::{
     centered_rect, cycle_button_focus, format_three_button_bar, style_warning,
 };
-use crate::update::{current_version, ReleaseInfo};
+use crate::update::{current_version, mark_ignored_forever, ReleaseInfo};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     layout::{Alignment, Constraint, Direction, Layout},
@@ -32,6 +33,29 @@ pub enum UpdateModalAction {
     Dismiss,
     /// Permanently suppress future TUI update popups.
     IgnoreForever,
+}
+
+/// Dispatches a key event when the update modal is active, updating `pending`.
+pub(super) fn resolve_update_outcome(
+    pending: &mut Option<UpdateModalState>,
+    key: KeyEvent,
+) -> Option<AccountsOutcome> {
+    let modal = pending.as_mut()?;
+    match handle_update_key(modal, key)? {
+        UpdateModalAction::PerformUpdate(release) => {
+            *pending = None;
+            Some(AccountsOutcome::PerformUpdate(release))
+        }
+        UpdateModalAction::Dismiss => {
+            *pending = None;
+            None
+        }
+        UpdateModalAction::IgnoreForever => {
+            *pending = None;
+            let _ = mark_ignored_forever();
+            None
+        }
+    }
 }
 
 /// Processes keyboard input while the update modal is open.

@@ -27,9 +27,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn fetch_email_from_tokeninfo (access_token : & str) -> Option < String >
   ```
 
-### `src/account/keyring/linux.rs` (Role: general, Lines: 184)
+### `src/account/keyring/linux.rs` (Role: general, Lines: 278)
 - **Responsibility**: Core general logic in src/account/keyring/linux.rs
-- **Imports**: use super :: { normalize_keyring_secret , KEYRING_SERVICE_KEY , KEYRING_SERVICE_VAL , KEYRING_USER_KEY , KEYRING_USER_VAL , } , use anyhow :: { bail , Result } , use std :: io :: Write , use std :: process :: { Command , Stdio } , use zeroize :: Zeroizing 
+- **Imports**: use super :: { normalize_keyring_secret , KEYRING_SERVICE_KEY , KEYRING_SERVICE_VAL , KEYRING_USER_KEY , KEYRING_USER_VAL , } , use anyhow :: { bail , Result } , use std :: io :: Write , use std :: path :: Path , use std :: process :: { Command , Stdio } , use zeroize :: Zeroizing , pub use doctor :: { run_doctor_cli , DoctorArgs } 
 - **Public Functions & Signatures**:
   ```rust
   fn get_current_keyring_token () -> Option < String >
@@ -37,11 +37,49 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn clear_keyring_token () -> Result < () >
   ```
 
-### `src/account/keyring/macos.rs` (Role: general, Lines: 49)
-- **Responsibility**: Core general logic in src/account/keyring/macos.rs
-- **Imports**: use super :: { encode_keyring_secret , normalize_keyring_secret , KEYRING_LABEL , KEYRING_SERVICE_VAL , KEYRING_USER_VAL , } , use anyhow :: Result , use security_framework :: passwords :: { generic_password , set_generic_password_options , PasswordOptions , } 
+### `src/account/keyring/linux_doctor.rs` (Role: general, Lines: 352)
+- **Responsibility**: Core general logic in src/account/keyring/linux_doctor.rs
+- **Imports**: pub use super :: probe :: is_missing_login_collection_error , use super :: probe :: { configured_keyring_name , default_keyring_path , has_persistent_collection , inspect_keyring_file , keyrings_dir , KeyringFileStatus , } , use super :: { apply_resolved_dbus_env , current_uid , resolve_dbus_env_for , KEYRING_TOOL_BIN } , use crate :: account :: store :: get_home , use anyhow :: { bail , Context , Result } , use clap :: Args , use colored :: Colorize , use serde :: Serialize , use std :: fs :: { self , OpenOptions } , use std :: io :: Write , use std :: os :: unix :: fs :: { OpenOptionsExt , PermissionsExt } , use std :: path :: { Path , PathBuf } , use std :: process :: Command , use std :: time :: { Duration , SystemTime , UNIX_EPOCH } 
+- **Types & Enums**:
+  ```rust
+  pub struct DoctorArgs
+  pub struct DoctorCheck
+  pub struct DoctorReport
+  ```
 - **Public Functions & Signatures**:
   ```rust
+  fn run_doctor (fix : bool) -> DoctorReport
+  fn run_doctor_cli (args : & DoctorArgs) -> Result < () >
+  ```
+
+### `src/account/keyring/linux_doctor_tests.rs` (Role: general, Lines: 50)
+- **Responsibility**: Core general logic in src/account/keyring/linux_doctor_tests.rs
+- **Imports**: use super :: super :: probe :: { inspect_keyring_bytes , KeyringFileStatus } , use super :: * 
+
+### `src/account/keyring/linux_probe.rs` (Role: general, Lines: 92)
+- **Responsibility**: Core general logic in src/account/keyring/linux_probe.rs
+- **Imports**: use crate :: account :: store :: get_home , use std :: fs , use std :: path :: PathBuf 
+- **Types & Enums**:
+  ```rust
+  pub enum KeyringFileStatus
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn is_missing_login_collection_error (stderr : & str) -> bool
+  fn has_persistent_collection (tree_output : & str) -> bool
+  fn inspect_keyring_bytes (bytes : & [u8]) -> KeyringFileStatus
+  ```
+
+### `src/account/keyring/macos.rs` (Role: general, Lines: 87)
+- **Responsibility**: Core general logic in src/account/keyring/macos.rs
+- **Imports**: use super :: { encode_keyring_secret , normalize_keyring_secret , KEYRING_LABEL , KEYRING_SERVICE_VAL , KEYRING_USER_VAL , } , use anyhow :: Result , use clap :: Args , use security_framework :: passwords :: { generic_password , set_generic_password_options , PasswordOptions , } 
+- **Types & Enums**:
+  ```rust
+  pub struct DoctorArgs
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn run_doctor_cli (args : & DoctorArgs) -> Result < () >
   fn get_current_keyring_token () -> Option < String >
   fn write_keyring_token (token_json : & str) -> bool
   fn clear_keyring_token () -> Result < () >
@@ -144,13 +182,35 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn resolve_password (password_env : Option < & str > , password_stdin : bool , confirm : bool ,) -> Result < Zeroizing < String > >
   ```
 
+### `src/account/transfer/sync.rs` (Role: general, Lines: 345)
+- **Responsibility**: Core general logic in src/account/transfer/sync.rs
+- **Imports**: use super :: cli :: { print_import_human , resolve_active_email_for_export , ExportReport , ImportReport } , use super :: crypto :: { decrypt_payload , encrypt_payload , random_bytes } , use super :: { apply_import_bundle , collect_accounts_for_export , AccountBundle , ExportFilter , BUNDLE_VERSION , } , use crate :: account :: store :: get_accounts_dir , use crate :: quota :: clear_quota_cache , use anyhow :: { anyhow , bail , Context , Result } , use base64 :: engine :: general_purpose :: STANDARD , use base64 :: Engine , use chrono :: Utc , use clap :: Args , use colored :: Colorize , use std :: io :: Write , use std :: process :: { Command , Output , Stdio } , use zeroize :: Zeroizing 
+- **Types & Enums**:
+  ```rust
+  pub struct SyncArgs
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn simple (target : String) -> Self
+  fn validate_ssh_target (target : & str) -> Result < () >
+  fn validate_remote_bin (bin : & str) -> Result < () >
+  fn run_push (args : & SyncArgs) -> Result < String >
+  fn run_pull (args : & SyncArgs) -> Result < String >
+  fn run_push_cli (args : & SyncArgs) -> Result < () >
+  fn run_pull_cli (args : & SyncArgs) -> Result < () >
+  ```
+
+### `src/account/transfer/sync_tests.rs` (Role: general, Lines: 57)
+- **Responsibility**: Core general logic in src/account/transfer/sync_tests.rs
+- **Imports**: use super :: * 
+
 ### `src/account/transfer/tests.rs` (Role: general, Lines: 236)
 - **Responsibility**: Core general logic in src/account/transfer/tests.rs
 - **Imports**: use super :: crypto :: { decrypt_payload , encrypt_payload_with_config , KdfConfig , CIPHER_ALGORITHM , ENCRYPTED_FORMAT , ENCRYPTED_VERSION , KDF_ALGORITHM , } , use super :: * , use serde_json :: json , use std :: os :: unix :: fs :: PermissionsExt , use std :: path :: PathBuf , use std :: time :: { SystemTime , UNIX_EPOCH } 
 
-### `src/account/transfer.rs` (Role: general, Lines: 279)
+### `src/account/transfer.rs` (Role: general, Lines: 281)
 - **Responsibility**: Core general logic in src/account/transfer.rs
-- **Imports**: pub use cli :: { run_export_cli , run_import_cli , ExportArgs , ImportArgs } , use super :: store :: JSON_EXTENSION , use anyhow :: { bail , Context , Result } , use crypto :: random_bytes , use serde :: { Deserialize , Serialize } , use serde_json :: Value , use std :: collections :: HashSet , use std :: fs :: { self , OpenOptions } , use std :: io :: Write , use std :: os :: unix :: fs :: OpenOptionsExt , use std :: path :: Path , use zeroize :: Zeroizing 
+- **Imports**: pub use cli :: { run_export_cli , run_import_cli , ExportArgs , ImportArgs } , pub use sync :: { run_pull , run_pull_cli , run_push , run_push_cli , SyncArgs } , use super :: store :: JSON_EXTENSION , use anyhow :: { bail , Context , Result } , use crypto :: random_bytes , use serde :: { Deserialize , Serialize } , use serde_json :: Value , use std :: collections :: HashSet , use std :: fs :: { self , OpenOptions } , use std :: io :: Write , use std :: os :: unix :: fs :: OpenOptionsExt , use std :: path :: Path , use zeroize :: Zeroizing 
 - **Types & Enums**:
   ```rust
   pub struct ExportedAccount
@@ -179,7 +239,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn prepare_new_session () -> Result < () >
   ```
 
-### `src/main.rs` (Role: general, Lines: 94)
+### `src/main.rs` (Role: general, Lines: 103)
 - **Responsibility**: Core general logic in src/main.rs
 - **Imports**: use account :: * , use anyhow :: Result , use clap :: { CommandFactory , Parser , Subcommand } , use clap_complete :: { generate , Shell } , use colored :: Colorize , use std :: io 
 
@@ -325,17 +385,39 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn sanitize_summary (raw : & str) -> String
   ```
 
-### `src/ui/accounts/table.rs` (Role: tui, Lines: 143)
+### `src/ui/accounts/runner.rs` (Role: tui, Lines: 41)
+- **Responsibility**: Core tui logic in src/ui/accounts/runner.rs
+- **Imports**: use super :: { AccountsApp , AccountsOutcome } , use crate :: ui :: widgets :: { filter_account_indices , EVENT_POLL_TIMEOUT } , use crate :: ui :: TerminalGuard , use anyhow :: Result , use crossterm :: event :: { self , Event } 
+
+### `src/ui/accounts/table.rs` (Role: tui, Lines: 147)
 - **Responsibility**: Core tui logic in src/ui/accounts/table.rs
-- **Imports**: use super :: AccountsApp , use crate :: ui :: widgets :: { account_status_label , format_accounts_header , format_quota_cell_line , style_dimmed , style_header , style_selected , style_warning , HELP_ACCOUNTS_DEFAULT , HELP_ACCOUNTS_REFRESHING , HELP_ACCOUNTS_UPDATE , } , use ratatui :: { layout :: { Constraint , Direction , Layout } , widgets :: { Block , Borders , Cell , Paragraph , Row , Table } , Frame , } , use std :: time :: Instant 
+- **Imports**: use super :: transfer_modal :: HELP_ACCOUNTS_TRANSFER , use super :: AccountsApp , use crate :: ui :: widgets :: { account_status_label , format_accounts_header , format_quota_cell_line , style_dimmed , style_header , style_selected , style_warning , HELP_ACCOUNTS_DEFAULT , HELP_ACCOUNTS_REFRESHING , HELP_ACCOUNTS_UPDATE , } , use ratatui :: { layout :: { Constraint , Direction , Layout } , widgets :: { Block , Borders , Cell , Paragraph , Row , Table } , Frame , } , use std :: time :: Instant 
 - **Public Functions & Signatures**:
   ```rust
   fn render_accounts_layout (app : & mut AccountsApp , frame : & mut Frame , filtered_indices : & [usize] ,)
   ```
 
-### `src/ui/accounts/update_modal.rs` (Role: tui, Lines: 153)
+### `src/ui/accounts/transfer_modal.rs` (Role: tui, Lines: 236)
+- **Responsibility**: Core tui logic in src/ui/accounts/transfer_modal.rs
+- **Imports**: use super :: AccountsOutcome , use crate :: ui :: widgets :: { centered_rect , style_dimmed , style_header , style_warning } , use crossterm :: event :: { KeyCode , KeyEvent , KeyModifiers } , use ratatui :: { layout :: { Constraint , Direction , Layout } , widgets :: { Block , Borders , Clear , Paragraph , Wrap } , Frame , } 
+- **Types & Enums**:
+  ```rust
+  pub enum TransferMode
+  pub struct TransferModalState
+  pub enum TransferModalAction
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn title (self) -> & 'static str
+  fn new (mode : TransferMode) -> Self
+  fn parse_ssh_target (raw : & str) -> Option < & str >
+  fn handle_transfer_key (modal : & mut TransferModalState , key : KeyEvent ,) -> Option < TransferModalAction >
+  fn render_transfer_overlay (frame : & mut Frame , modal : & TransferModalState)
+  ```
+
+### `src/ui/accounts/update_modal.rs` (Role: tui, Lines: 177)
 - **Responsibility**: Core tui logic in src/ui/accounts/update_modal.rs
-- **Imports**: use crate :: ui :: widgets :: { centered_rect , cycle_button_focus , format_three_button_bar , style_warning , } , use crate :: update :: { current_version , ReleaseInfo } , use crossterm :: event :: { KeyCode , KeyEvent } , use ratatui :: { layout :: { Alignment , Constraint , Direction , Layout } , style :: Color , widgets :: { Block , Borders , Clear , Paragraph , Wrap } , Frame , } 
+- **Imports**: use super :: AccountsOutcome , use crate :: ui :: widgets :: { centered_rect , cycle_button_focus , format_three_button_bar , style_warning , } , use crate :: update :: { current_version , mark_ignored_forever , ReleaseInfo } , use crossterm :: event :: { KeyCode , KeyEvent } , use ratatui :: { layout :: { Alignment , Constraint , Direction , Layout } , style :: Color , widgets :: { Block , Borders , Clear , Paragraph , Wrap } , Frame , } 
 - **Types & Enums**:
   ```rust
   pub struct UpdateModalState
@@ -347,9 +429,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn render_update_overlay (frame : & mut Frame , modal : & UpdateModalState)
   ```
 
-### `src/ui/accounts.rs` (Role: tui, Lines: 390)
+### `src/ui/accounts.rs` (Role: tui, Lines: 375)
 - **Responsibility**: Core tui logic in src/ui/accounts.rs
-- **Imports**: use crate :: account :: select :: { select_best_account , sort_accounts , SelectCriteria , SortMode } , use crate :: account :: { has_active_keyring_token , list_account_infos , list_account_infos_cached , AccountInfo , } , use crate :: ui :: widgets :: { filter_account_indices , format_refresh_cooldown , next_index , prev_index , COOLDOWN_DISPLAY_DURATION , EVENT_POLL_TIMEOUT , HELP_ACCOUNTS_ALREADY_RUNNING , REFRESH_COOLDOWN , REFRESH_COOLDOWN_SECS , } , use crate :: ui :: TerminalGuard , use crate :: update :: { check_update_if_due , mark_ignored_forever , ReleaseInfo } , use anyhow :: Result , use crossterm :: event :: { self , Event , KeyCode , KeyEvent , KeyModifiers } , use ratatui :: { widgets :: TableState , Frame } , use std :: sync :: mpsc :: { channel , Receiver , Sender } , use std :: time :: Instant , use table :: render_accounts_layout , use update_modal :: { handle_update_key , render_update_overlay , UpdateModalAction , UpdateModalState } 
+- **Imports**: use crate :: account :: select :: { select_best_account , sort_accounts , SelectCriteria , SortMode } , use crate :: account :: { has_active_keyring_token , list_account_infos , list_account_infos_cached , AccountInfo , } , use crate :: ui :: widgets :: { format_refresh_cooldown , next_index , prev_index , COOLDOWN_DISPLAY_DURATION , HELP_ACCOUNTS_ALREADY_RUNNING , REFRESH_COOLDOWN , REFRESH_COOLDOWN_SECS , } , use crate :: update :: { check_update_if_due , ReleaseInfo } , use crossterm :: event :: { KeyCode , KeyEvent , KeyModifiers } , use ratatui :: { widgets :: TableState , Frame } , pub (super) use runner :: run_accounts_tui , use std :: sync :: mpsc :: { channel , Receiver , Sender } , use std :: time :: { Duration , Instant } , use table :: render_accounts_layout , pub (super) use transfer_modal :: parse_ssh_target , use transfer_modal :: { render_transfer_overlay , resolve_transfer_outcome , TransferModalState , TransferMode , } , use update_modal :: { render_update_overlay , resolve_update_outcome , UpdateModalState } 
 - **Types & Enums**:
   ```rust
   pub enum AccountsOutcome
@@ -358,6 +440,8 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Public Functions & Signatures**:
   ```rust
   fn new () -> Self
+  fn set_status_msg (& mut self , msg : String)
+  fn reload_cached (& mut self)
   fn poll_updates (& mut self)
   fn request_refresh (& mut self)
   fn handle_key (& mut self , key : KeyEvent , filtered_indices : & [usize] ,) -> Option < AccountsOutcome >
@@ -368,9 +452,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 - **Responsibility**: Core tui logic in src/ui/accounts_tests.rs
 - **Imports**: use super :: should_refresh_accounts , use crate :: account :: AccountInfo , use crate :: quota :: AccountQuotaInfo , use std :: path :: PathBuf , use std :: time :: { SystemTime , UNIX_EPOCH } 
 
-### `src/ui/run.rs` (Role: tui, Lines: 81)
+### `src/ui/run.rs` (Role: tui, Lines: 154)
 - **Responsibility**: Core tui logic in src/ui/run.rs
-- **Imports**: use super :: accounts :: { run_accounts_tui , AccountsApp , AccountsOutcome } , use super :: sessions :: { copy_and_resume , launch_agy_conversation , run_sessions_tui , SessionsApp , SessionsOutcome , } , use crate :: account :: { interactive_remove_account , prepare_new_session , set_active_account } , use crate :: update :: perform_update , use anyhow :: Result 
+- **Imports**: use super :: accounts :: { parse_ssh_target , run_accounts_tui , AccountsApp , AccountsOutcome } , use super :: sessions :: { copy_and_resume , launch_agy_conversation , run_sessions_tui , SessionsApp , SessionsOutcome , } , use crate :: account :: store :: get_home , use crate :: account :: transfer :: { run_export_cli , run_import_cli , run_pull , run_push , ExportArgs , ImportArgs , SyncArgs , } , use crate :: account :: { interactive_remove_account , prepare_new_session , set_active_account } , use crate :: update :: perform_update , use anyhow :: Result 
 - **Public Functions & Signatures**:
   ```rust
   fn run_tui () -> Result < () >

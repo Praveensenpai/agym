@@ -45,6 +45,12 @@ enum Commands {
     Export(account::transfer::ExportArgs),
     /// Import saved account credentials from a password-encrypted bundle
     Import(account::transfer::ImportArgs),
+    /// Push saved accounts directly to a remote host over SSH (zero-password ephemeral key)
+    Push(account::transfer::SyncArgs),
+    /// Pull saved accounts directly from a remote host over SSH (zero-password ephemeral key)
+    Pull(account::transfer::SyncArgs),
+    /// Diagnose and optionally repair headless Linux Secret Service / keyring health
+    Doctor(account::keyring::DoctorArgs),
     /// Check GitHub Releases and update agym to the latest version
     Update {
         /// Skip confirmation prompt and install immediately when a new version is available
@@ -82,6 +88,9 @@ fn main() -> Result<()> {
         Some(Commands::Auto(args)) => account::select::run_auto_cli(&args)?,
         Some(Commands::Export(args)) => account::transfer::run_export_cli(&args)?,
         Some(Commands::Import(args)) => account::transfer::run_import_cli(&args)?,
+        Some(Commands::Push(args)) => account::transfer::run_push_cli(&args)?,
+        Some(Commands::Pull(args)) => account::transfer::run_pull_cli(&args)?,
+        Some(Commands::Doctor(args)) => account::keyring::run_doctor_cli(&args)?,
         Some(Commands::Update { yes }) => update::run_update_cli(yes)?,
         Some(Commands::Completions { shell }) => {
             let mut cmd = Cli::command();

@@ -5,9 +5,47 @@ use super::{
     KEYRING_USER_VAL,
 };
 use anyhow::Result;
+use clap::Args;
 use security_framework::passwords::{
     generic_password, set_generic_password_options, PasswordOptions,
 };
+
+/// CLI arguments for `agym doctor` on macOS.
+#[derive(Debug, Args)]
+pub struct DoctorArgs {
+    /// Ignored on macOS (Keychain requires no Linux keyring repairs)
+    #[arg(long)]
+    pub fix: bool,
+
+    /// Emit a machine-readable JSON health report
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Reports macOS Keychain backend status.
+pub fn run_doctor_cli(args: &DoctorArgs) -> Result<()> {
+    let available = true;
+    if args.json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "platform": "macos",
+                "ok": available,
+                "checks": [
+                    {
+                        "name": "macos_keychain",
+                        "ok": available,
+                        "detail": "uses native Apple Keychain",
+                        "fixed": false
+                    }
+                ]
+            })
+        );
+    } else {
+        println!("[OK] macos_keychain uses native Apple Keychain");
+    }
+    Ok(())
+}
 
 /// Retrieves the active Antigravity OAuth token from the login Keychain.
 pub fn get_current_keyring_token() -> Option<String> {

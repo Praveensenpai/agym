@@ -27,7 +27,7 @@ pub const STATUS_ACTIVE_BADGE: &str = "* ACTIVE";
 pub const STATUS_INACTIVE_BADGE: &str = "  INACTIVE";
 /// Default shortcuts help text for the Accounts management view.
 pub const HELP_ACCOUNTS_DEFAULT: &str =
-    " [Enter] Switch | [a] Auto | [o] Sort | [s] Sessions | [n] New Log | [d] Delete | [r] Refresh | [/] Filter | [q] Quit";
+    " [Enter] Switch | [a] Auto | [o] Sort | [s] Sessions | [e] Export | [i] Import | [n] New | [d] Delete | [r] Refresh | [/] Filter | [q] Quit";
 /// Help text displayed in the Accounts footer while background quota refresh is executing.
 pub const HELP_ACCOUNTS_REFRESHING: &str =
     " ⏳ Fetching live account quotas in background... Navigate freely with [↑/↓]";

@@ -3,7 +3,9 @@
 //! Provides the primary TUI table listing saved Antigravity profiles, active status badges,
 //! live quota meters, and asynchronous background quota refresh worker thread communication.
 
+mod runner;
 mod table;
+mod transfer_modal;
 mod update_modal;
 
 use crate::account::select::{select_best_account, sort_accounts, SelectCriteria, SortMode};
@@ -11,19 +13,21 @@ use crate::account::{
     has_active_keyring_token, list_account_infos, list_account_infos_cached, AccountInfo,
 };
 use crate::ui::widgets::{
-    filter_account_indices, format_refresh_cooldown, next_index, prev_index,
-    COOLDOWN_DISPLAY_DURATION, EVENT_POLL_TIMEOUT, HELP_ACCOUNTS_ALREADY_RUNNING, REFRESH_COOLDOWN,
-    REFRESH_COOLDOWN_SECS,
+    format_refresh_cooldown, next_index, prev_index, COOLDOWN_DISPLAY_DURATION,
+    HELP_ACCOUNTS_ALREADY_RUNNING, REFRESH_COOLDOWN, REFRESH_COOLDOWN_SECS,
 };
-use crate::ui::TerminalGuard;
-use crate::update::{check_update_if_due, mark_ignored_forever, ReleaseInfo};
-use anyhow::Result;
-use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
+use crate::update::{check_update_if_due, ReleaseInfo};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{widgets::TableState, Frame};
+pub(super) use runner::run_accounts_tui;
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use table::render_accounts_layout;
-use update_modal::{handle_update_key, render_update_overlay, UpdateModalAction, UpdateModalState};
+pub(super) use transfer_modal::parse_ssh_target;
+use transfer_modal::{
+    render_transfer_overlay, resolve_transfer_outcome, TransferModalState, TransferMode,
+};
+use update_modal::{render_update_overlay, resolve_update_outcome, UpdateModalState};
 
 /// Result payload from background quota refreshes: `(accounts_list, is_fresh_data)`.
 pub type AccountsRefreshResult = (Vec<AccountInfo>, bool);
@@ -49,6 +53,10 @@ pub enum AccountsOutcome {
     SwitchAccount(String),
     /// Download and install a newer release of agym.
     PerformUpdate(ReleaseInfo),
+    /// Export accounts to a file path or push directly to an SSH target.
+    ExportTransfer(String),
+    /// Import accounts from a file path or pull directly from an SSH target.
+    ImportTransfer(String),
 }
 
 /// Determines whether `AccountsApp` should spawn a background refresh on startup.
@@ -87,6 +95,8 @@ pub struct AccountsApp {
     pub update_rx: Receiver<ReleaseInfo>,
     /// Active update confirmation popup modal, when a newer release was found.
     pub pending_update: Option<UpdateModalState>,
+    /// Active export/import target input modal, when opened via `[e]` or `[i]`.
+    pub pending_transfer: Option<TransferModalState>,
     /// Current account list sort mode (`Quota` or `SoonestReset`).
     pub sort_mode: SortMode,
 }
@@ -130,7 +140,23 @@ impl AccountsApp {
             rx,
             update_rx,
             pending_update: None,
+            pending_transfer: None,
             sort_mode: SortMode::default(),
+        }
+    }
+
+    /// Displays a transient status banner in the footer for 5 seconds.
+    pub fn set_status_msg(&mut self, msg: String) {
+        self.cooldown_msg = Some((format!(" {msg}"), Instant::now() + Duration::from_secs(5)));
+    }
+
+    /// Reloads accounts from the local cache after an import or pull.
+    pub fn reload_cached(&mut self) {
+        let mut accounts = list_account_infos_cached();
+        sort_accounts(&mut accounts, self.sort_mode);
+        self.accounts = accounts;
+        if self.state.selected().is_none() && !self.accounts.is_empty() {
+            self.state.select(Some(0));
         }
     }
 
@@ -195,33 +221,16 @@ impl AccountsApp {
         filtered_indices: &[usize],
     ) -> Option<AccountsOutcome> {
         if self.pending_update.is_some() {
-            return self.handle_update_modal_key(key);
+            return resolve_update_outcome(&mut self.pending_update, key);
+        }
+        if self.pending_transfer.is_some() {
+            return resolve_transfer_outcome(&mut self.pending_transfer, key);
         }
         if self.searching {
             self.handle_search_key(key);
             return None;
         }
         self.handle_browse_key(key, filtered_indices)
-    }
-
-    fn handle_update_modal_key(&mut self, key: KeyEvent) -> Option<AccountsOutcome> {
-        let modal = self.pending_update.as_mut()?;
-        match handle_update_key(modal, key) {
-            Some(UpdateModalAction::PerformUpdate(release)) => {
-                self.pending_update = None;
-                Some(AccountsOutcome::PerformUpdate(release))
-            }
-            Some(UpdateModalAction::Dismiss) => {
-                self.pending_update = None;
-                None
-            }
-            Some(UpdateModalAction::IgnoreForever) => {
-                self.pending_update = None;
-                let _ = mark_ignored_forever();
-                None
-            }
-            None => None,
-        }
     }
 
     fn handle_search_key(&mut self, key: KeyEvent) {
@@ -309,6 +318,14 @@ impl AccountsApp {
                 self.toggle_sort_mode();
                 None
             }
+            KeyCode::Char('e') => {
+                self.pending_transfer = Some(TransferModalState::new(TransferMode::Export));
+                None
+            }
+            KeyCode::Char('i') => {
+                self.pending_transfer = Some(TransferModalState::new(TransferMode::Import));
+                None
+            }
             KeyCode::Char('n') => Some(AccountsOutcome::PrepareNewSession),
             KeyCode::Char('d') | KeyCode::Delete => Some(AccountsOutcome::InteractiveRemove),
             KeyCode::Char('s') | KeyCode::Tab => Some(AccountsOutcome::SwitchToSessions),
@@ -341,6 +358,8 @@ impl AccountsApp {
         render_accounts_layout(self, frame, filtered_indices);
         if let Some(ref modal) = self.pending_update {
             render_update_overlay(frame, modal);
+        } else if let Some(ref modal) = self.pending_transfer {
+            render_transfer_overlay(frame, modal);
         }
     }
 }
@@ -349,40 +368,6 @@ impl Default for AccountsApp {
     fn default() -> Self {
         Self::new()
     }
-}
-
-/// Runs the interactive Accounts management TUI event loop with an existing app.
-pub(super) fn run_accounts_tui(app: &mut AccountsApp) -> Result<AccountsOutcome> {
-    let mut guard = TerminalGuard::new()?;
-
-    let outcome = loop {
-        app.poll_updates();
-        let filtered_indices = filter_account_indices(&app.accounts, &app.filter);
-
-        guard
-            .terminal_mut()
-            .draw(|f| app.render(f, &filtered_indices))?;
-
-        if let Some(outcome) = poll_accounts_outcome(app, &filtered_indices)? {
-            break outcome;
-        }
-    };
-
-    drop(guard);
-    Ok(outcome)
-}
-
-fn poll_accounts_outcome(
-    app: &mut AccountsApp,
-    filtered_indices: &[usize],
-) -> Result<Option<AccountsOutcome>> {
-    if !event::poll(EVENT_POLL_TIMEOUT)? {
-        return Ok(None);
-    }
-    let Event::Key(key) = event::read()? else {
-        return Ok(None);
-    };
-    Ok(app.handle_key(key, filtered_indices))
 }
 
 #[cfg(test)]
